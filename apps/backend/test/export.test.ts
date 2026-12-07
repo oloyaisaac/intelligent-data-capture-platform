@@ -35,7 +35,7 @@ function readSheet(buffer: Buffer): { headers: string[]; rows: (string | null)[]
       return value ? decode(value[1]!) : null;
     }),
   );
-  return { headers: rows[0] ?? [], rows: rows.slice(1) };
+  return { headers: (rows[0] ?? []).map((cell) => cell ?? ''), rows: rows.slice(1) };
 }
 
 /** The worksheet as a single string, for assertions about what must never be written. */

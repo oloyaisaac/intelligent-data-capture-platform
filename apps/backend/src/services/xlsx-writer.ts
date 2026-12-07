@@ -14,10 +14,13 @@ import { zipSync, strToU8 } from 'fflate';
  * `=1+1` is stored as text by construction and cannot be evaluated by a spreadsheet.
  */
 
+/** Anything the CSV path can serialise must round-trip here too, `Date` and `undefined` included. */
+export type XlsxCell = string | number | boolean | null | undefined | Date;
+
 export interface XlsxSheet {
   name: string;
   headers: string[];
-  rows: (string | number | boolean | null)[];
+  rows: XlsxCell[][];
 }
 
 /** Excel forbids these characters in sheet names and caps them at 31 characters. */
@@ -58,18 +61,16 @@ interface CellXml {
   column: number;
 }
 
-function cellXml(
-  value: string | number | boolean | null,
-  column: number,
-  row: number,
-  styleId?: number,
-): CellXml {
+function cellXml(value: XlsxCell, column: number, row: number, styleId?: number): CellXml {
   const ref = `${columnName(column - 1)}${row}`;
   // `s` must precede `t` inside the cell element; Excel rejects attributes out of place.
   const style = styleId === undefined ? '' : ` s="${styleId}"`;
   // Emit an explicitly empty cell rather than omitting it: omitting shifts every later cell and
   // a reader that resolves cells by their `r` reference would see the wrong column.
   if (value === null || value === undefined) return { xml: `<c r="${ref}"${style}></c>`, column };
+  // A Date is written the same way the CSV path serialises it, as an ISO-8601 string.
+  if (value instanceof Date) value = Number.isNaN(value.getTime()) ? null : value.toISOString();
+  if (value === null) return { xml: `<c r="${ref}"${style}></c>`, column };
   if (typeof value === 'number' && Number.isFinite(value)) {
     return { xml: `<c r="${ref}"${style} t="n"><v>${value}</v></c>`, column };
   }
