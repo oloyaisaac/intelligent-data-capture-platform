@@ -131,6 +131,14 @@ The brief says confirm each of the six risks, do not copy the conclusion. Three 
 | R-18 | Limiter never evicts                                     | **Refuted** — sweeps, hashes keys, caps at 10 000 entries, fails closed                                                                                                                                       |
 | R-21 | Three documents contradict the code                      | **Partly confirmed** — now one live defect (ARC-051) plus historical files carrying dated warnings                                                                                                            |
 
+## 6a. Scope coverage
+
+`scope-coverage.md` audits the brief's §4 lists rather than asserting them: all **17 required reads** are
+covered (two with thin citation support, named), and all **8 violation scans** re-run clean at the merged
+tip — no SQL or `db` access in routes, no `process.env` or raw SQL in services, no HTTP or role concerns in
+repositories, no cross-app imports, and a workspace graph where `shared` depends on nothing. The one
+`node:path` import is in Electron's `main/`, which is correct; the renderer has none.
+
 ## 7. What this review did not do
 
 - **No production execution.** PostgreSQL path refuted at source and CI level only; connector and
