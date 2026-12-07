@@ -139,6 +139,16 @@ tip — no SQL or `db` access in routes, no `process.env` or raw SQL in services
 repositories, no cross-app imports, and a workspace graph where `shared` depends on nothing. The one
 `node:path` import is in Electron's `main/`, which is correct; the renderer has none.
 
+## 6b. Sign-off readiness and provenance
+
+`signoff-readiness.md` records two identity problems in the artefacts rather than papering over them. The
+brief's `Reviewed commit: 43d384b` is **not a commit in this repository's history**; the evidence baseline is
+`9ec567c`, and source has not changed since (`git diff 9ec567c origin/main -- apps packages` is empty), so the
+evidence holds while the stated commit does not. §15's reviewer name and signature stay blank: every input to
+it is supplied here — G1 **Fail**, failed conditions P6/P8/P12, reviewed commit — but signing it would be a
+forged attestation, not a completed review. §14's blank table is superseded by `findings.md`; §13 is genuinely
+empty and lists its three candidate blockers for the chair.
+
 ## 7. What this review did not do
 
 - **No production execution.** PostgreSQL path refuted at source and CI level only; connector and
