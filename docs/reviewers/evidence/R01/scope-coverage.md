@@ -32,9 +32,9 @@ column that matters is the verdict, not the count.
 | 16  | `tsconfig.base.json`                  | 8        | Path mapping; undeclared-but-resolvable aliases (ARC-047)                                        |
 | 17  | root `package.json`                   | 6        | Workspace graph and script surface; also ARC-062–066                                             |
 
-All 17 read. Two (#9, #12) had thin citation counts; both were re-read for this audit and neither
-supports a finding that would change, so the thin count is coverage-light, not conclusion-light. Stated
-plainly rather than padded.
+All 17 read. Two (#9, #12) had thin citation counts; both are now re-read with the reasoning on record in
+`thin-read-closure.md`, and neither supports a finding that would change. Zero new findings — but the
+re-read produced one thing worth keeping: an observation routed to R03 about JSON columns trusted on read.
 
 ## §4.2 — 8 violation scans, re-run at the merged tip
 
