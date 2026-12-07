@@ -493,3 +493,33 @@ Method note, repeating the earlier one deliberately: the override set reported *
 still-vulnerable versions were installed**, and only a from-scratch lock rebuild made the numbers mean
 something. Audit exit codes in this repository must be read alongside
 `node -p "require('./node_modules/<pkg>/package.json').version"`.
+
+## Register validator
+
+Every consistency check in this directory was previously an ad-hoc one-liner, re-typed each time the
+register changed. `validate-register.mjs` makes them re-runnable:
+
+```sh
+npm run review:r01
+# findings: 54 (0 CRITICAL, 35 HIGH, 18 MEDIUM, 1 LOW)
+# unique finding IDs: 43; routed: 43
+# checklist rows: 42
+# OK: register is internally consistent.
+```
+
+It checks: duplicate finding sections, every finding routed in `specialist-handoffs.md`, every finding
+carrying a severity row in `completion-status.md`, severities agreeing between `findings.md` and
+`completion-status.md`, the P12 line's stated counts matching the actual table, and the checklist having
+42 assessed rows. Non-zero exit on any failure, so it can gate a future change.
+
+It earned its keep on the first run. Two defects, both mine:
+
+1. It flagged `ARC-018` as a duplicate finding — a **false positive in the validator**. `### ARC-018 /
+ARC-026 update — …` is a revision note covering several findings, and the pattern matched the leading
+   ID. Fixed by requiring a severity token after the em dash, which only finding sections carry.
+2. The P12 count regex required `**N HIGH**` and printed `NaN` — a validator bug that would have hidden a
+   real count mismatch.
+
+Then a negative test: flipping `ARC-066` from MEDIUM to HIGH in `findings.md` made it exit 1 with
+`severity disagreement: ARC-066: findings=HIGH status=MEDIUM`. A check that cannot fail is not a check,
+so the injection test is part of the record.
