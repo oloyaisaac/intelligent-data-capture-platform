@@ -66,3 +66,23 @@ Stated plainly, because this is where an over-claim would be easy:
 Therefore P6 is recorded as **partial, improved** — not satisfied. R02/R07 still own the external-effect
 half (idempotency keys for OCR calls, storage generation numbers), and that is where an exactly-once claim
 could actually be earned.
+
+## Unresolved: one CI run failed at `Tests` and was not reproducible
+
+On run `47864670322` the `Verify` job failed at the `Tests` step while every other step passed (audit,
+typecheck, lint, formatting, contracts, legal, backup). A rerun of the same job **passed**, and the log
+artifacts could not be retrieved from this environment (the logs API returned `EOF` repeatedly), so the
+failing assertion is unknown.
+
+What I can state from trying to reproduce rather than assuming:
+
+- The full suite passed **3 consecutive times** locally, 1085 passed / 42 skipped each time.
+- The new fencing suites passed **5 consecutive times** in isolation.
+- The subprocess-based worker suites (`worker-stale-process`, `workers-process`,
+  `worker-shutdown-process`) passed **6 consecutive times**.
+
+So this is recorded as an **unresolved flake in CI**, not as a passing gate. It is plausibly the
+process/timing style of the existing subprocess tests — they spawn Node children and wait on IPC with
+timeouts — and there are known flakes in that family noted elsewhere in this project. I have not proven
+that, and the record should not imply I have. Anyone re-running this should capture the `Tests` step log
+first, because without it the failure is unattributable.
