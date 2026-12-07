@@ -467,3 +467,29 @@ the gate.
 Method note: I trusted the first "0 advisories" result for one step before checking the installed version,
 and that single check is what caught the false green. Any future audit claim in this directory should be
 read alongside an installed-version check, not on its own.
+
+## Remediation, second attempt (ARC-066)
+
+My first attempt concluded overrides "silently fail" — wrong, and worth recording. I had specified
+`archiver@^7.0.5`, a version that was **never published** (7.0.1 → 8.0.0). npm could not apply it and the
+audit kept reporting the old numbers, which I read as a platform limitation.
+
+```sh
+npm view archiver versions            # ... 7.0.0, 7.0.1, 8.0.0  (no 7.0.5)
+npm view archiver@8.0.0 type          # module  <- ESM only
+npm view archiver@7.0.1 type          # commonjs <- last CJS, inside the advisory range
+node -p "require('./node_modules/exceljs/package.json').dependencies.archiver"   # ^5.0.0
+```
+
+With real versions, in a scratch copy: rebuilt lock → archiver 8.0.0, zip-stream 7.0.5, readdir-glob
+4.0.0, minimatch 11.0.10, glob 15.0.2, rimraf 6.1.4, audit 0. Then the export suite:
+`Jest encountered an unexpected token … node_modules/archiver/index.js:1`, i.e. the CJS `exceljs` cannot
+import the ESM `archiver`. Same suite: 15/15 passing on the untouched tree.
+
+Conclusion: no non-breaking fix exists for that chain; best reachable is 0 critical / 0 high / 6 moderate,
+which still fails `--audit-level=moderate`. ARC-066.
+
+Method note, repeating the earlier one deliberately: the override set reported **0 advisories twice while
+still-vulnerable versions were installed**, and only a from-scratch lock rebuild made the numbers mean
+something. Audit exit codes in this repository must be read alongside
+`node -p "require('./node_modules/<pkg>/package.json').version"`.
