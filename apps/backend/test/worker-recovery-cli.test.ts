@@ -7,6 +7,11 @@ import { applyMigrations } from '../src/db/migrations';
 import { OrganisationsRepository } from '../src/repositories/auth-repo';
 import { JobsRepository } from '../src/repositories/system-repo';
 
+/** Mint a claim identity for tests; production workers mint one per claim. */
+function claimFence(seed: string): { owner: string; fence: string } {
+  return { owner: 'test', fence: `test-${seed}-${Math.random().toString(36).slice(2)}` };
+}
+
 it('lists limited metadata and requeues only an explicitly selected running attempt', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'idcp-worker-recovery-cli-'));
   const path = join(dir, 'db.sqlite');
@@ -28,8 +33,15 @@ it('lists limited metadata and requeues only an explicitly selected running atte
     });
     const other = await jobs.enqueue({ organisationId: org.id, type: 'synthetic_other_job' });
     // Equal creation timestamps are ordered by random job id, not insertion order.
-    const claimed = [(await jobs.claimNext())?.id, (await jobs.claimNext())?.id];
+    const claimed = [
+      (await jobs.claimNext(claimFence(Math.random().toString(36))))?.id,
+      (await jobs.claimNext(claimFence(Math.random().toString(36))))?.id,
+    ];
     expect(new Set(claimed)).toEqual(new Set([target.id, other.id]));
+    // Both claims are live, and recovery must refuse to touch either until the heartbeat is stale.
+    await db.execute('UPDATE jobs SET heartbeat_at = ?', [
+      new Date(Date.now() - 10 * 60_000).toISOString(),
+    ]);
 
     const denied = cli('--requeue', target.id, '--attempt', '1', '--confirm-offline');
     expect(denied.status).toBe(1);

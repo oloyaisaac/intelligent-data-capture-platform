@@ -243,6 +243,12 @@ export interface JobRow {
   started_at: string | null;
   finished_at: string | null;
   created_at: string;
+  /** Worker identity that currently owns the claim; null when the job is not running. */
+  claim_owner: string | null;
+  /** Fencing token minted at claim time; a stale value means the claim was recovered. */
+  claim_fence: string | null;
+  /** Last liveness signal from the owner; recovery refuses to reclaim a recent heartbeat. */
+  heartbeat_at: string | null;
 }
 
 export interface AuditLogRow {

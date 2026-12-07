@@ -4,6 +4,11 @@ import { WorkerRecoveryRepository } from '../src/repositories/worker-recovery-re
 import { ExtractionsRepository } from '../src/repositories/document-repo';
 import { buildServices } from '../src/services/container';
 
+/** Mint a claim identity for tests; production workers mint one per claim. */
+function claimFence(seed: string): { owner: string; fence: string } {
+  return { owner: 'test', fence: `test-${seed}-${Math.random().toString(36).slice(2)}` };
+}
+
 /** Attempt guards and explicit recovery; offline safety depends on operator actions. */
 describe('worker recovery of interrupted jobs', () => {
   let harness: Harness;
@@ -26,8 +31,8 @@ describe('worker recovery of interrupted jobs', () => {
   }): Promise<string> {
     const id = `job-${Math.random().toString(36).slice(2, 12)}`;
     await harness.db.execute(
-      `INSERT INTO jobs (id, organisation_id, type, document_id, payload, status, attempts, max_attempts, run_after, started_at, created_at)
-       VALUES (?, ?, ?, NULL, '{}', ?, ?, 5, ?, ?, ?)`,
+      `INSERT INTO jobs (id, organisation_id, type, document_id, payload, status, attempts, max_attempts, run_after, started_at, created_at, claim_owner, claim_fence, heartbeat_at)
+       VALUES (?, ?, ?, NULL, '{}', ?, ?, 5, ?, ?, ?, 'test', 'test-fence', NULL)`,
       [
         id,
         input.organisationId,
@@ -49,6 +54,9 @@ describe('worker recovery of interrupted jobs', () => {
       operatorReference: 'operator-test',
       incidentReference: 'INC-test',
     });
+
+  /** Hand-inserted running rows carry a fixed fence so their completion can be asserted. */
+  const fenceFor = (id: string): string => (id.startsWith('job-') ? 'test-fence' : 'test-fence');
 
   async function statusOf(id: string): Promise<string> {
     const row = await harness.db.one<{ status: string; last_error: string | null }>(
@@ -110,7 +118,9 @@ describe('worker recovery of interrupted jobs', () => {
     await harness.services.worker.start();
     await harness.services.worker.stop();
     expect(await statusOf(active)).toBe('running');
-    expect(await new JobsRepository(harness.db).claimNext()).toBeNull();
+    expect(
+      await new JobsRepository(harness.db).claimNext(claimFence(Math.random().toString(36))),
+    ).toBeNull();
   });
 
   it('rejects completion and failure reports from an old claim after recovery or reclaim', async () => {
@@ -125,19 +135,20 @@ describe('worker recovery of interrupted jobs', () => {
     expect(await requeue(id, 1)).toBe(true);
 
     // A stale worker cannot finish while recovery has left its claim queued.
-    expect(await repository.markSucceeded(id, 1)).toBe(false);
-    expect(await repository.markFailed(id, 1, 'stale failure')).toBeNull();
+    expect(await repository.markSucceeded(id, 1, 'stale-fence')).toBe(false);
+    expect(await repository.markFailed(id, 1, 'stale-fence', 'stale failure')).toBeNull();
     expect(await statusOf(id)).toBe('queued');
 
-    const current = await repository.claimNext();
+    const currentClaim = claimFence('current');
+    const current = await repository.claimNext(currentClaim);
     expect(current?.id).toBe(id);
     expect(current?.attempts).toBe(2);
-    expect(await repository.markSucceeded(id, 1)).toBe(false);
-    expect(await repository.markFailed(id, 1, 'stale failure')).toBeNull();
+    expect(await repository.markSucceeded(id, 1, 'stale-fence')).toBe(false);
+    expect(await repository.markFailed(id, 1, 'stale-fence', 'stale failure')).toBeNull();
     expect(await statusOf(id)).toBe('running');
-    expect(await repository.markSucceeded(id, 2)).toBe(true);
+    expect(await repository.markSucceeded(id, 2, currentClaim.fence)).toBe(true);
     expect(await statusOf(id)).toBe('succeeded');
-    expect(await repository.markFailed(id, 2, 'late failure')).toBeNull();
+    expect(await repository.markFailed(id, 2, currentClaim.fence, 'late failure')).toBeNull();
     expect(await statusOf(id)).toBe('succeeded');
   });
 
@@ -157,11 +168,12 @@ describe('worker recovery of interrupted jobs', () => {
       return row as never;
     });
     try {
-      expect(await repository.markFailed(id, 1, 'late failure')).toBeNull();
+      expect(await repository.markFailed(id, 1, fenceFor(id), 'late failure')).toBeNull();
       expect(await statusOf(id)).toBe('queued');
-      const claimed = await repository.claimNext();
+      const reclaimed = claimFence('reclaimed');
+      const claimed = await repository.claimNext(reclaimed);
       expect(claimed?.attempts).toBe(2);
-      expect(await repository.markSucceeded(id, 2)).toBe(true);
+      expect(await repository.markSucceeded(id, 2, reclaimed.fence)).toBe(true);
     } finally {
       select.mockRestore();
     }
@@ -176,10 +188,10 @@ describe('worker recovery of interrupted jobs', () => {
       attempts: 5,
     });
     const repository = new JobsRepository(harness.db);
-    expect(await repository.markFailed(id, 5, 'failure')).toBe('dead');
+    expect(await repository.markFailed(id, 5, fenceFor(id), 'failure')).toBe('dead');
     expect(await statusOf(id)).toBe('dead');
-    expect(await repository.markSucceeded(id, 5)).toBe(false);
-    expect(await repository.markFailed(id, 5, 'duplicate')).toBeNull();
+    expect(await repository.markSucceeded(id, 5, fenceFor(id))).toBe(false);
+    expect(await repository.markFailed(id, 5, fenceFor(id), 'duplicate')).toBeNull();
     const row = await harness.db.one<{ last_error: string }>(
       'SELECT last_error FROM jobs WHERE id = ?',
       [id],
@@ -213,13 +225,23 @@ describe('worker recovery of interrupted jobs', () => {
       await started;
       const old = (await repository.listForDocument(documentId))[0]!;
       expect(old.attempts).toBe(1);
-      // Model a second process starting after this live claim is considered stale. Its recovery
-      // and processing use the real repository and worker, with deterministic fake OCR.
+      // Recovery now refuses a claim whose heartbeat is fresh, so ageing that heartbeat is what
+      // makes this claim genuinely stale — the same evidence an operator would require. Without
+      // this, requeue returns false and the test would be asserting the wrong thing.
+      await harness.db.execute('UPDATE jobs SET heartbeat_at = ? WHERE id = ?', [
+        new Date(Date.now() - 10 * 60_000).toISOString(),
+        old.id,
+      ]);
       expect(await requeue(old.id, old.attempts)).toBe(true);
-      const second = await repository.claimNext();
+      const secondIdentity = claimFence('second');
+      const second = await repository.claimNext(secondIdentity);
       expect(second?.id).toBe(old.id);
       expect(second?.attempts).toBe(2);
-      await harness.services.worker.processJob(second!);
+      await harness.services.worker.processJob(second!, {
+        jobId: second!.id,
+        attempt: second!.attempts,
+        fence: secondIdentity.fence,
+      });
       resume();
       await first;
       const rows = await harness.db.query<{ id: string }>(
@@ -289,9 +311,12 @@ describe('worker recovery of interrupted jobs', () => {
         organisationId: account.organisationId,
         type: 'other_job',
       });
-      const otherClaim = await jobs.claimNext();
+      const otherIdentity = claimFence(Math.random().toString(36));
+      const otherClaim = await jobs.claimNext(otherIdentity);
       expect(otherClaim?.id).toBe(unrelated.id);
-      expect(await jobs.markSucceeded(unrelated.id, otherClaim!.attempts)).toBe(true);
+      expect(
+        await jobs.markSucceeded(unrelated.id, otherClaim!.attempts, otherIdentity.fence),
+      ).toBe(true);
       resume();
       await first;
       await secondWorker.drain();
@@ -508,7 +533,7 @@ describe('worker recovery of interrupted jobs', () => {
     });
     let recovered: Promise<boolean> | undefined;
     const finishing = harness.db.transaction(async (tx) => {
-      expect(await new JobsRepository(tx).markSucceeded(id, 1)).toBe(true);
+      expect(await new JobsRepository(tx).markSucceeded(id, 1, fenceFor(id))).toBe(true);
       locked();
       await wait;
     });

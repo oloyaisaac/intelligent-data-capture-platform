@@ -83,6 +83,11 @@ it('keeps the reservation after SIGKILL during remote OCR and blocks retry at th
       ),
     ).toEqual({ invocations: 1 });
     expect((await jobs.findById(job.id))?.status).toBe('running');
+    // The killed process stopped reporting; only a stale heartbeat makes recovery permissible.
+    await db.execute('UPDATE jobs SET heartbeat_at = ? WHERE id = ?', [
+      new Date(Date.now() - 10 * 60_000).toISOString(),
+      job.id,
+    ]);
     expect(
       await new WorkerRecoveryRepository(db).requeueWithAudit({
         id: job.id,

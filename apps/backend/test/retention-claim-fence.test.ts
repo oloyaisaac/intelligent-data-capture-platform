@@ -22,7 +22,8 @@ it('does not delete an expired document when the purge claim was abandoned befor
       organisationId: account.organisationId,
       type: 'retention_purge',
     });
-    expect((await jobs.claimNext())?.id).toBe(job.id);
+    const fence = `test-${job.id}`;
+    expect((await jobs.claimNext({ owner: 'test', fence }))?.id).toBe(job.id);
     expect(
       await new WorkerRecoveryRepository(harness.db).abandonWithAudit({
         id: job.id,
@@ -35,6 +36,7 @@ it('does not delete an expired document when the purge claim was abandoned befor
       harness.services.documents.purgeExpired(account.organisationId, 90, {
         id: job.id,
         attempt: 1,
+        fence,
       }),
     ).rejects.toThrow('Retention purge incomplete');
     expect(await harness.storage.exists(document!.storage_key)).toBe(true);
@@ -78,15 +80,16 @@ it('requires the exact running retention claim and tenant before deleting', asyn
       organisationId: other.organisationId,
       type: 'retention_purge',
     });
+    const fence = `test-${job.id}`;
     await harness.db.execute(
-      "UPDATE jobs SET status = 'running', attempts = 1 WHERE id IN (?, ?, ?)",
-      [job.id, wrongType.id, wrongTenant.id],
+      "UPDATE jobs SET status = 'running', attempts = 1, claim_fence = ? WHERE id IN (?, ?, ?)",
+      [fence, job.id, wrongType.id, wrongTenant.id],
     );
     for (const claim of [
-      { id: 'missing', attempt: 1 },
-      { id: job.id, attempt: 2 },
-      { id: wrongType.id, attempt: 1 },
-      { id: wrongTenant.id, attempt: 1 },
+      { id: 'missing', attempt: 1, fence },
+      { id: job.id, attempt: 2, fence },
+      { id: wrongType.id, attempt: 1, fence },
+      { id: wrongTenant.id, attempt: 1, fence },
     ]) {
       await expect(
         harness.services.documents.purgeExpired(account.organisationId, 90, claim),
@@ -100,6 +103,7 @@ it('requires the exact running retention claim and tenant before deleting', asyn
       await harness.services.documents.purgeExpired(account.organisationId, 90, {
         id: job.id,
         attempt: 1,
+        fence,
       }),
     ).toBe(1);
   } finally {
@@ -133,7 +137,8 @@ it('serializes abandonment behind a destructive retention transaction', async ()
       organisationId: account.organisationId,
       type: 'retention_purge',
     });
-    expect((await jobs.claimNext())?.id).toBe(job.id);
+    const fence = `test-${job.id}`;
+    expect((await jobs.claimNext({ owner: 'test', fence }))?.id).toBe(job.id);
     const original = harness.storage.delete.bind(harness.storage);
     const spy = jest.spyOn(harness.storage, 'delete').mockImplementation(async (key) => {
       enter();
@@ -143,6 +148,7 @@ it('serializes abandonment behind a destructive retention transaction', async ()
     purge = harness.services.documents.purgeExpired(account.organisationId, 90, {
       id: job.id,
       attempt: 1,
+      fence,
     });
     await entered;
     abandonment = new WorkerRecoveryRepository(harness.db).abandonWithAudit({

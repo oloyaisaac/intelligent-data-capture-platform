@@ -11,10 +11,11 @@ process.on('message', async (message: unknown) => {
   const claimed: string[] = [];
   try {
     for (;;) {
-      const job = await jobs.claimNext();
+      const fence = `fixture-${process.pid}-${Date.now()}-${Math.random()}`;
+      const job = await jobs.claimNext({ owner: `fixture-${process.pid}`, fence });
       if (!job) break;
       claimed.push(job.id);
-      if (!(await jobs.markSucceeded(job.id, job.attempts))) {
+      if (!(await jobs.markSucceeded(job.id, job.attempts, fence))) {
         throw new Error('Claim became obsolete before completion');
       }
     }

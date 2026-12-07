@@ -112,6 +112,9 @@ it('runs and handles failed jobs with injected worker repositories and no databa
     started_at: null,
     finished_at: null,
     created_at: '2026-01-01T00:00:00.000Z',
+    claim_owner: 'test',
+    claim_fence: 'test-fence',
+    heartbeat_at: null,
   };
   const repositories: WorkerRepositories = {
     jobs: {
@@ -119,6 +122,7 @@ it('runs and handles failed jobs with injected worker repositories and no databa
       countRunning: jest.fn().mockResolvedValue(0),
       markSucceeded: jest.fn().mockResolvedValue(true),
       markFailed: jest.fn().mockResolvedValue('queued'),
+      heartbeat: jest.fn().mockResolvedValue(true),
     },
     orgs: { findById: jest.fn().mockResolvedValue({ retention_days: 30 }) },
     transaction: jest.fn(),
@@ -136,17 +140,25 @@ it('runs and handles failed jobs with injected worker repositories and no databa
 
   expect(await worker.drain()).toBe(1);
   expect(repositories.orgs.findById).toHaveBeenCalledWith('org');
-  expect(documentService.purgeExpired).toHaveBeenCalledWith('org', 30, { id: 'job-1', attempt: 1 });
-  expect(repositories.jobs.markSucceeded).toHaveBeenCalledWith('job-1', 1);
+  expect(documentService.purgeExpired).toHaveBeenCalledWith('org', 30, {
+    id: 'job-1',
+    attempt: 1,
+    fence: expect.any(String) as string,
+  });
+  expect(repositories.jobs.markSucceeded).toHaveBeenCalledWith('job-1', 1, expect.any(String));
 
   documentService.purgeExpired.mockRejectedValueOnce(new Error('purge unavailable'));
-  await worker.processJob({ ...job, id: 'job-2' });
+  await worker.processJob(
+    { ...job, id: 'job-2' },
+    { jobId: 'job-2', attempt: 1, fence: 'test-fence' },
+  );
   expect(repositories.jobs.markFailed).toHaveBeenCalledWith(
     'job-2',
     1,
+    'test-fence',
     'Retention purge failed. Investigate storage and retry.',
   );
-  expect(repositories.jobs.markSucceeded).not.toHaveBeenCalledWith('job-2', 1);
+  expect(repositories.jobs.markSucceeded).not.toHaveBeenCalledWith('job-2', 1, 'test-fence');
 });
 
 it('uses injected API-key repositories and rechecks membership in the key organisation', async () => {

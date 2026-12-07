@@ -1,9 +1,15 @@
 import type { DocumentStatus, DocumentType } from '@idcp/shared';
 import { newId } from '@idcp/shared/ids';
-import type { Database } from '../db/database';
-import { nowIso, toDbBool } from '../db/database';
+import { nowIso, toDbBool, type Database } from '../db/database';
 import type { DocumentPageRow, DocumentRow, ExtractionRow } from './types';
 import { hasPendingErasureReference, hasStorageReference } from './storage-references';
+
+/** The claim being acted on. `fence` is minted at claim time and invalidated by recovery. */
+export interface ClaimRef {
+  jobId: string;
+  attempt: number;
+  fence: string;
+}
 
 export class DocumentsRepository {
   constructor(private readonly db: Database) {}
@@ -190,29 +196,50 @@ export class DocumentsRepository {
     return row !== null;
   }
 
-  /** Publish only while the document is still in processing; the transaction holds the row lock. */
+  /**
+   * Publish only while the document is still in processing AND the caller still owns the claim.
+   *
+   * The fence check is what makes publishing safe after a recovery: if an operator requeued this
+   * job because its owner appeared dead, the row's `claim_fence` has been cleared or replaced, so a
+   * live-but-slow worker that finishes late cannot overwrite the new owner's result. The document
+   * status guard alone cannot distinguish "my work" from "someone else's work in progress".
+   *
+   * The guard deliberately does not test `jobs.status`: callers finalise the job row first, inside
+   * the same transaction, so by the time the document is written the job is already terminal for
+   * this attempt. The fence plus the attempt number is the stable identity of the claim.
+   */
   async finishProcessing(
     organisationId: string,
     id: string,
     status: 'needs_review' | 'extracted',
     documentType: DocumentType,
+    claim: ClaimRef,
   ): Promise<boolean> {
     const row = await this.db.one<{ id: string }>(
       `UPDATE documents SET status = ?, document_type = ?, updated_at = ?
        WHERE organisation_id = ? AND id = ? AND deleted_at IS NULL AND status = 'processing'
+         AND EXISTS (
+           SELECT 1 FROM jobs j WHERE j.id = ? AND j.claim_fence = ? AND j.attempts = ?
+         )
        RETURNING id`,
-      [status, documentType, nowIso(), organisationId, id],
+      [status, documentType, nowIso(), organisationId, id, claim.jobId, claim.fence, claim.attempt],
     );
     return row !== null;
   }
 
-  /** Called in the job-failure transaction; do not overwrite deleted or reviewed documents. */
-  async failProcessing(organisationId: string, id: string): Promise<boolean> {
+  /**
+   * Called in the job-failure transaction; do not overwrite deleted or reviewed documents, and do
+   * not let a stale claim mark a document failed while its real owner is still working on it.
+   */
+  async failProcessing(organisationId: string, id: string, claim: ClaimRef): Promise<boolean> {
     const row = await this.db.one<{ id: string }>(
       `UPDATE documents SET status = 'failed', updated_at = ?
        WHERE organisation_id = ? AND id = ? AND deleted_at IS NULL AND status = 'processing'
+         AND EXISTS (
+           SELECT 1 FROM jobs j WHERE j.id = ? AND j.claim_fence = ? AND j.attempts = ?
+         )
        RETURNING id`,
-      [nowIso(), organisationId, id],
+      [nowIso(), organisationId, id, claim.jobId, claim.fence, claim.attempt],
     );
     return row !== null;
   }

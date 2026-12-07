@@ -30,6 +30,9 @@ function job(id: string): JobRow {
     started_at: null,
     finished_at: null,
     created_at: '2026-01-01T00:00:00.000Z',
+    claim_owner: 'test',
+    claim_fence: 'test-fence',
+    heartbeat_at: null,
   };
 }
 
@@ -39,6 +42,7 @@ function setup(logs: string[] = []) {
     countRunning: jest.fn().mockResolvedValue(0),
     markSucceeded: jest.fn().mockResolvedValue(true),
     markFailed: jest.fn().mockResolvedValue('queued'),
+    heartbeat: jest.fn().mockResolvedValue(true),
   };
   const repositories: WorkerRepositories = {
     jobs,
@@ -86,10 +90,10 @@ it('waits for active work on stop, coalesces concurrent drains, and leaves later
   await stopping;
   expect(stopped).toBe(true);
   expect(jobs.markSucceeded).toHaveBeenCalledTimes(1);
-  expect(jobs.markSucceeded).toHaveBeenCalledWith('first', 1);
+  expect(jobs.markSucceeded).toHaveBeenCalledWith('first', 1, expect.any(String));
   expect(jobs.claimNext).toHaveBeenCalledTimes(1);
   expect(await worker.drain()).toBe(1);
-  expect(jobs.markSucceeded).toHaveBeenCalledWith('second', 1);
+  expect(jobs.markSucceeded).toHaveBeenCalledWith('second', 1, expect.any(String));
 });
 
 it('finishes a job whose claim was already in flight when stop began', async () => {
@@ -107,7 +111,7 @@ it('finishes a job whose claim was already in flight when stop began', async () 
   expect(await draining).toBe(1);
   await stopping;
   expect(purge).toHaveBeenCalledTimes(1);
-  expect(jobs.markSucceeded).toHaveBeenCalledWith('in-flight', 1);
+  expect(jobs.markSucceeded).toHaveBeenCalledWith('in-flight', 1, expect.any(String));
   expect(jobs.claimNext).toHaveBeenCalledTimes(1);
 });
 
@@ -155,7 +159,7 @@ it('does not restart the startup check until the previous stop has finished its 
   await draining;
   await stopping;
   await restarting;
-  expect(jobs.markSucceeded).toHaveBeenCalledWith('active', 1);
+  expect(jobs.markSucceeded).toHaveBeenCalledWith('active', 1, expect.any(String));
   expect(jobs.countRunning).toHaveBeenCalledTimes(1);
   await worker.stop();
 });
@@ -166,6 +170,7 @@ it('does not fail a document or emit a failure event when the job claim is obsol
     countRunning: jest.fn(),
     markSucceeded: jest.fn(),
     markFailed: jest.fn().mockResolvedValue(null),
+    heartbeat: jest.fn().mockResolvedValue(true),
   };
   const documents = { failProcessing: jest.fn() };
   const hub = new InMemoryRealtimeHub();
@@ -186,10 +191,18 @@ it('does not fail a document or emit a failure event when the job claim is obsol
     { purgeExpired: jest.fn() },
     createLogger({ level: 'error', sink: () => undefined }),
   );
-  await worker.processJob({ ...job('obsolete'), type: 'extract_document', document_id: 'doc' });
+  await worker.processJob(
+    { ...job('obsolete'), type: 'extract_document', document_id: 'doc' },
+    {
+      jobId: 'obsolete',
+      attempt: 1,
+      fence: 'test-fence',
+    },
+  );
   expect(jobs.markFailed).toHaveBeenCalledWith(
     'obsolete',
     1,
+    'test-fence',
     'Document extraction failed. Investigate the worker and retry.',
   );
   expect(documents.failProcessing).not.toHaveBeenCalled();
@@ -232,18 +245,23 @@ it('persists only safe guidance for retention and unknown job failures', async (
   const logs: string[] = [];
   const { worker, jobs, purge } = setup(logs);
   purge.mockRejectedValueOnce(new Error('SECRET-RETENTION'));
-  await worker.processJob(job('retention'));
-  await worker.processJob({ ...job('unknown'), type: 'SECRET-UNKNOWN' });
+  await worker.processJob(job('retention'), { jobId: 'retention', attempt: 1, fence: 'f1' });
+  await worker.processJob(
+    { ...job('unknown'), type: 'SECRET-UNKNOWN' },
+    { jobId: 'unknown', attempt: 1, fence: 'f2' },
+  );
   expect(jobs.markFailed).toHaveBeenNthCalledWith(
     1,
     'retention',
     1,
+    'f1',
     'Retention purge failed. Investigate storage and retry.',
   );
   expect(jobs.markFailed).toHaveBeenNthCalledWith(
     2,
     'unknown',
     1,
+    'f2',
     'Job failed. Investigate the job type.',
   );
   expect(logs.join('\n')).not.toContain('SECRET-');

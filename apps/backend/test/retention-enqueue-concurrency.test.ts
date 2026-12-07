@@ -21,14 +21,15 @@ describe('retention purge scheduling', () => {
       organisationId: account.organisationId,
       type: 'retention_purge',
     });
-    const running = await jobs.claimNext();
+    const fence = `test-${first.id}`;
+    const running = await jobs.claimNext({ owner: 'test', fence });
     expect([first.id, second.id]).toContain(running?.id);
-    expect(await jobs.claimNext()).toBeNull();
+    expect(await jobs.claimNext({ owner: 'test', fence: `${fence}-b` })).toBeNull();
     const waiting = await jobs.findById(running!.id === first.id ? second.id : first.id);
     expect(waiting?.status).toBe('queued');
     expect(waiting?.attempts).toBe(0);
-    expect(await jobs.markSucceeded(running!.id, running!.attempts)).toBe(true);
-    expect((await jobs.claimNext())?.id).toBe(waiting!.id);
+    expect(await jobs.markSucceeded(running!.id, running!.attempts, fence)).toBe(true);
+    expect((await jobs.claimNext({ owner: 'test', fence: `${fence}-c` }))?.id).toBe(waiting!.id);
   });
 
   it('rechecks the retention policy before scheduling but permits an explicit manual request', async () => {

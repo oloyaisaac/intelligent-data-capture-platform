@@ -7,8 +7,11 @@ import { buildApp } from './http/app';
 /**
  * Process entry point. Fails fast on invalid configuration, starts the API, and — when
  * WORKER_ENABLED is set — the background worker in the same process (single-container
- * deployments). Multiple API or worker processes are not a supported topology: worker recovery,
- * realtime subscriptions and rate limits are process-local. See DEC-029 and ARCHITECTURE.md.
+ * deployments). Multiple API or worker replicas are still not a supported topology: realtime
+ * subscriptions and rate limits remain process-local. Job claims are now fenced (a token plus a
+ * heartbeat per claim, migration 018), so two workers no longer both complete the same job and
+ * recovery refuses a claim whose owner is still reporting — but external effects (OCR calls,
+ * storage writes) remain at-least-once. See DEC-029 and ARCHITECTURE.md.
  */
 async function main(): Promise<void> {
   const config = loadConfig();

@@ -7,7 +7,16 @@ type RecoveryInput = {
   attempt: number;
   operatorReference: string;
   incidentReference: string;
+  /**
+   * The recovery refuses to touch a claim whose owner is still heartbeating within this window.
+   * Without it, "age" of a job is the only signal and a slow-but-alive worker looks identical to a
+   * dead one — which is exactly how recovery steals work from a live process.
+   */
+  staleAfterMs?: number;
 };
+
+/** Default staleness window: a claim with no heartbeat for this long is treated as abandoned. */
+export const DEFAULT_CLAIM_STALE_MS = 120_000;
 
 function validateInput(input: RecoveryInput): void {
   const reference = /^[a-zA-Z0-9][a-zA-Z0-9_.:@/-]{0,79}$/;
@@ -34,13 +43,19 @@ export class WorkerRecoveryRepository {
 
   async requeueWithAudit(input: RecoveryInput): Promise<boolean> {
     validateInput(input);
+    const staleAfterMs = input.staleAfterMs ?? DEFAULT_CLAIM_STALE_MS;
+    const staleBefore = new Date(Date.now() - staleAfterMs).toISOString();
     return this.db.transaction(async (tx) => {
       const now = nowIso();
       const row = await tx.one<{ organisation_id: string; type: string }>(
-        `UPDATE jobs SET status = 'queued', run_after = ?, last_error = ?
+        // The heartbeat guard makes recovery refuse a claim whose owner is demonstrably alive.
+        // The fence is cleared so the old owner's later writes are rejected even if it wakes up.
+        `UPDATE jobs SET status = 'queued', run_after = ?, last_error = ?,
+           claim_owner = NULL, claim_fence = NULL, heartbeat_at = NULL
          WHERE id = ? AND status = 'running' AND attempts = ?
+           AND (heartbeat_at IS NULL OR heartbeat_at <= ?)
          RETURNING organisation_id, type`,
-        [now, WORKER_REQUEUED, input.id, input.attempt],
+        [now, WORKER_REQUEUED, input.id, input.attempt, staleBefore],
       );
       if (!row) return false;
       await tx.execute(
