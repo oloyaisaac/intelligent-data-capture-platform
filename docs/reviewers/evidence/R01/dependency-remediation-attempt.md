@@ -96,5 +96,91 @@ package inside it) is feasible; one that rebuilds it is not, until the `react` p
    "or a dated owner exception exists with a compensating control."
 5. Do **not** use `overrides` to silence the audit. The false green above is the proof.
 
+> **Correction (second attempt):** point 5 needs refining. Overrides do apply when the requested version
+> exists — my first test used `archiver@^7.0.5`, which was never published, so the override silently did
+> nothing. The corrected finding is stronger and narrower: overrides _can_ take the audit to zero, but the
+> zero is only real after a **from-scratch lockfile rebuild**, and for the `archiver` chain the real fix
+> (8.0.0) is ESM-only and breaks `exceljs`. So the rule is not "never use overrides" — it is "verify the
+> installed version, and never accept an audit zero you cannot reproduce from a rebuilt lock." See the
+> second attempt below.
+
 Steps 1–3 would take the gate from 11 advisories to 6, all moderate, all documented — which is a
 defensible state to gate on, and an honest one, unlike a zero produced by overrides.
+
+---
+
+# Second attempt: the definitive answer
+
+The first attempt could not apply overrides because I specified **`archiver@^7.0.5`, which does not
+exist** — published versions run 7.0.1 → 8.0.0. That was my error, not a platform limitation, and it is
+recorded here rather than quietly corrected. Re-run with real versions, in a scratch copy, the picture
+resolves completely.
+
+## Overrides do work — when the version exists
+
+With `archiver@^8.0.0`, `zip-stream@^7.0.5`, `readdir-glob@^4.0.0`, `minimatch@^11.0.10`, `glob@^15.0.2`,
+`rimraf@^6.1.4`, plus removing `socket.io-client` and re-pinning `react` to `^19.2.3`, a **lockfile
+rebuilt from scratch** yields:
+
+```
+archiver 8.0.0   zip-stream 7.0.5   readdir-glob 4.0.0
+minimatch 11.0.10   glob 15.0.2   rimraf 6.1.4
+audit: 0 advisories
+```
+
+Installed versions verified on disk, not inferred from the audit — the check the first attempt taught me
+to make.
+
+## And it breaks the product
+
+Running the export suite against that tree:
+
+```
+Jest encountered an unexpected token … /node_modules/archiver/index.js:1
+```
+
+```js
+import Archiver from './lib/core.js'; // archiver@8 is "type": "module"
+```
+
+`exceljs@4.4.0` is CommonJS and declares `archiver: ^5.0.0`. Forcing 8.0.0 hands a CJS library an ESM-only
+module, so **XLSX export fails at import time** — `export-service.ts:9` cannot even load. The same suite
+passes 15/15 on the current tree.
+
+The version arithmetic closes every other door:
+
+| archiver | Module format | Advisory (0.20.0–7.0.1) |
+| -------- | ------------- | ----------------------- |
+| 7.0.1    | CommonJS      | **vulnerable**          |
+| 8.0.0    | ESM only      | fixed                   |
+
+The last CommonJS release is inside the vulnerable range, and the first fixed release cannot be consumed
+by `exceljs`. **There is no non-breaking fix for the archiver chain that keeps XLSX export working.**
+
+## Consequence for the gate
+
+A genuinely clean audit requires replacing `exceljs` or migrating its XLSX writer — a product change
+with real regression surface, not a dependency bump. That is R07's and the export owner's decision.
+
+What remains safely available:
+
+| Action                     | Result                             | Risk                             |
+| -------------------------- | ---------------------------------- | -------------------------------- |
+| Remove `socket.io-client`  | −3 high, −1 critical               | none: imported nowhere (ARC-063) |
+| `npm audit fix --omit=dev` | −1 critical (`cross-spawn` 7.1.2)  | non-breaking, verified installed |
+| Both together              | 0 critical, 0 high, **6 moderate** | audit still exits 1 on moderates |
+| Force `archiver@8`         | 0 advisories                       | **breaks XLSX export**           |
+
+So the honest end state is 0 critical / 0 high and **six moderates that cannot be fixed without an
+`exceljs` replacement**, which is exactly the case R07's P1 provides for: a dated owner exception with a
+compensating control. `--audit-level` could be raised to `high` in CI to reflect that decision, but that is
+a policy change for the owner, not a reviewer's edit — and it must follow a written exception, not
+substitute for one.
+
+## One more false green, same shape
+
+Before the lockfile rebuild, the override set reported **0 advisories while `readdir-glob@3.0.0` and
+`rimraf@2.7.1` were still installed** — both inside their vulnerable ranges, because the overrides had not
+applied to the existing lock. Only the from-scratch rebuild applied them. This is the same failure as
+ARC-065 and it happened twice in one sitting, which is the strongest argument yet for asserting installed
+versions in the gate instead of trusting the audit exit code.

@@ -1547,3 +1547,26 @@ Suggested control: assert installed versions in the gate, e.g. a check that `nod
 the lock for the packages under remediation, so "upgraded" is verified rather than inferred.
 
 Owner: unassigned; proposed R07 with R19.
+
+### ARC-066 — MEDIUM: the `archiver` chain has no non-breaking fix, so the audit gate cannot go green
+
+Resolved definitively in `dependency-remediation-attempt.md` (second attempt). The advisory covers
+`archiver` 0.20.0–7.0.1; the last **CommonJS** release is 7.0.1; the first fixed release, **8.0.0**, is
+`"type": "module"`. `exceljs@4.4.0` is CommonJS and declares `archiver: ^5.0.0`, so forcing 8.0.0 makes
+`export-service.ts:9` fail to load:
+
+```
+Jest encountered an unexpected token … /node_modules/archiver/index.js:1
+import Archiver from "./lib/core.js";
+```
+
+The same export suite passes 15/15 on the current tree. With `socket.io-client` removed and
+`npm audit fix --omit=dev` applied the tree reaches **0 critical / 0 high / 6 moderate** — and
+`--audit-level=moderate` still exits 1.
+
+So the gate cannot be made green by dependency bumps at all. It requires replacing `exceljs` or migrating
+its XLSX writer, a product change with real regression surface, or a written exception plus a deliberate
+`--audit-level` policy change. Presenting this as "just run audit fix" would have been wrong, and the
+first attempt in this file did exactly that before the ESM constraint was found.
+
+Owner: unassigned; proposed R07 with the export/backend owner.

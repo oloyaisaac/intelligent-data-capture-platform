@@ -467,3 +467,59 @@ the gate.
 Method note: I trusted the first "0 advisories" result for one step before checking the installed version,
 and that single check is what caught the false green. Any future audit claim in this directory should be
 read alongside an installed-version check, not on its own.
+
+## Remediation, second attempt (ARC-066)
+
+My first attempt concluded overrides "silently fail" — wrong, and worth recording. I had specified
+`archiver@^7.0.5`, a version that was **never published** (7.0.1 → 8.0.0). npm could not apply it and the
+audit kept reporting the old numbers, which I read as a platform limitation.
+
+```sh
+npm view archiver versions            # ... 7.0.0, 7.0.1, 8.0.0  (no 7.0.5)
+npm view archiver@8.0.0 type          # module  <- ESM only
+npm view archiver@7.0.1 type          # commonjs <- last CJS, inside the advisory range
+node -p "require('./node_modules/exceljs/package.json').dependencies.archiver"   # ^5.0.0
+```
+
+With real versions, in a scratch copy: rebuilt lock → archiver 8.0.0, zip-stream 7.0.5, readdir-glob
+4.0.0, minimatch 11.0.10, glob 15.0.2, rimraf 6.1.4, audit 0. Then the export suite:
+`Jest encountered an unexpected token … node_modules/archiver/index.js:1`, i.e. the CJS `exceljs` cannot
+import the ESM `archiver`. Same suite: 15/15 passing on the untouched tree.
+
+Conclusion: no non-breaking fix exists for that chain; best reachable is 0 critical / 0 high / 6 moderate,
+which still fails `--audit-level=moderate`. ARC-066.
+
+Method note, repeating the earlier one deliberately: the override set reported **0 advisories twice while
+still-vulnerable versions were installed**, and only a from-scratch lock rebuild made the numbers mean
+something. Audit exit codes in this repository must be read alongside
+`node -p "require('./node_modules/<pkg>/package.json').version"`.
+
+## Register validator
+
+Every consistency check in this directory was previously an ad-hoc one-liner, re-typed each time the
+register changed. `validate-register.mjs` makes them re-runnable:
+
+```sh
+npm run review:r01
+# findings: 54 (0 CRITICAL, 35 HIGH, 18 MEDIUM, 1 LOW)
+# unique finding IDs: 43; routed: 43
+# checklist rows: 42
+# OK: register is internally consistent.
+```
+
+It checks: duplicate finding sections, every finding routed in `specialist-handoffs.md`, every finding
+carrying a severity row in `completion-status.md`, severities agreeing between `findings.md` and
+`completion-status.md`, the P12 line's stated counts matching the actual table, and the checklist having
+42 assessed rows. Non-zero exit on any failure, so it can gate a future change.
+
+It earned its keep on the first run. Two defects, both mine:
+
+1. It flagged `ARC-018` as a duplicate finding — a **false positive in the validator**. `### ARC-018 /
+ARC-026 update — …` is a revision note covering several findings, and the pattern matched the leading
+   ID. Fixed by requiring a severity token after the em dash, which only finding sections carry.
+2. The P12 count regex required `**N HIGH**` and printed `NaN` — a validator bug that would have hidden a
+   real count mismatch.
+
+Then a negative test: flipping `ARC-066` from MEDIUM to HIGH in `findings.md` made it exit 1 with
+`severity disagreement: ARC-066: findings=HIGH status=MEDIUM`. A check that cannot fail is not a check,
+so the injection test is part of the record.
