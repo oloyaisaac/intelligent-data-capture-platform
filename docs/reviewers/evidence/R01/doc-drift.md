@@ -65,3 +65,11 @@ Both remaining unswept documents have now been read in full; see `doc-drift-fina
 | `DEPLOYMENT.md`  | Scale-out diagram with Redis and distributed workers                             | Not implemented                                                        | `DEPLOYMENT.md:23-25` says so explicitly                               | Accurate, no drift        |
 | `.env.example`   | `RATE_LIMIT_UPLOAD_PER_MIN` = "uploads per organisation"                         | Applied to pairing creation, keyed by user; uploads have no rate limit | `container.ts:449`, `pairing-routes.ts:14`, `document-routes.ts:28-40` | **Live defect (ARC-051)** |
 | `ENVIRONMENT.md` | Lists the same key under "Limits"                                                | Same                                                                   | `ENVIRONMENT.md:113`                                                   | Propagates ARC-051        |
+
+## ARC-040 — corrected text supplied (R20 owns the edit)
+
+`API.md:387` example condition `"total.amount"` cannot match: `flattenFields`
+(`workflow-service.ts:604-621`) keeps UDM paths whole, so the key is `fields.total.amount.value`.
+`API.md:396-398` already explains this, meaning the document contradicts its own example nine lines
+above. Corrected example text: `{ "field": "fields.total.amount.value", "operator": "greater_than", "value": 100 }`.
+Not applied here — R20 owns `API.md`. See `finding-validation.md`.

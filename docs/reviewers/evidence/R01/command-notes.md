@@ -397,3 +397,73 @@ which produced a 401 instead of a stream. Corrected claim.
 
 The code tree is byte-identical between `9ec567c` (the baseline all evidence was gathered against) and
 the merged `main`: 0 non-document paths changed. `baseline-equivalence.txt`.
+
+## Register validation pass
+
+Purpose: check whether the findings are _right_, not produce more of them. One finding (ARC-060) had
+already been wrong once, so the current-state claims were re-verified against source and against their
+own regression suites.
+
+```sh
+rg -n 'ai_provider' apps/backend/src            # ARC-049: storage/CRUD only, no OCR selection read
+sed -n '445,455p' apps/backend/src/services/container.ts   # ARC-051: pairing limiter from an "upload" key
+sed -n '215,228p' apps/desktop/src/main/electron-main.ts   # ARC-055: constant up_to_date
+sed -n '70,90p' apps/backend/src/http/routes/realtime-routes.ts  # ARC-058: no reply.raw close handler
+sed -n '94,110p' apps/backend/src/http/app.ts      # access log uses routeOptions.url, not the URL
+
+env -u IDCP_TEST_DB_DRIVER -u DATABASE_URL npm test -- --runInBand --selectProjects backend \
+  --runTestsByPath apps/backend/test/{connector-boundary,connector-config-risk,connector-throw,\
+connector-success-boundary,connector-registry-error}.test.ts           # 5 suites / 9 tests pass
+# ...plus 8 more connector/workflow/export suites: 13 suites / 48 tests pass in total
+```
+
+One instrument note: `npm test` failed with `jest: not found` because `node_modules` had been pruned
+again; `ELECTRON_SKIP_BINARY_DOWNLOAD=1 npm ci --no-audit --no-fund` restored it. Same pattern as the
+earlier prettier incident — the environment does not preserve installed dependencies between turns.
+
+## CI `Verify` failure and dependency reachability (ARC-062, ARC-063)
+
+`Verify (Node 22.x)` failed on PR #64, a documentation-only change. The failing step is
+`npm audit --omit=dev --audit-level=moderate` (`ci.yml:34`). Confirmed unrelated to the branch: with
+`package.json`/`package-lock.json` checked out from `origin/main` and no R01 changes present, the command
+still exits **1**. My diff touches zero manifests.
+
+```sh
+npm audit --omit=dev --audit-level=moderate; echo $?        # 1
+npm audit --omit=dev --json | python3 -c "..."              # 11: 1 critical, 3 high, 7 moderate
+npm ls cross-spawn --omit=dev --workspace apps/backend     # (empty)
+npm ls cross-spawn --omit=dev --workspace apps/desktop     # (empty)
+npm explain cross-spawn                                     # mobile -> react-native -> debugger-shell
+rg -n 'socket\.io-client' -g '!package*.json' .             # prose only: PRD.json, CHANGELOG.md, DECISIONS.md
+rg -rn 'EventSource|WebSocket' apps/mobile/src              # no realtime transport at all
+```
+
+Two instrument notes. First, `gh run view --log-failed` returned a gateway error, so the failing step was
+identified from the job summary instead. Second, while reordering the two new findings to keep the register
+numeric I verified the move by comparing normalised block multisets before/after — 68 blocks, identical,
+so the reorder lost nothing. Trusting a text move without that check is how findings quietly disappear.
+
+## Dependency remediation attempt (ARC-062 to ARC-065)
+
+Run, measured, and **fully reverted** — `package.json`, `package-lock.json` and `apps/mobile/package.json`
+are byte-identical to `main`, and `npm audit` is back to 11 advisories. Nothing was committed except this
+record.
+
+```sh
+npm audit --omit=dev            # 11: 1 critical, 3 high, 7 moderate, exit 1
+npm audit fix --omit=dev        # critical cleared; 9 left (0/3/6)
+# remove socket.io-client from apps/mobile/package.json:
+npm install --package-lock-only  # highs cleared; 6 moderates left
+# overrides: FALSE GREEN — audit said 0 while archiver@5.3.2 stayed installed
+rm package-lock.json && npm install --package-lock-only
+#   -> ERESOLVE: peer react@"^19.2.3" from react-native@0.86.2 vs mobile's react@19.2.0
+npm ci    # clean dir: 1,120 packages, works -> lock is installable but un-regenerable
+```
+
+Findings: ARC-064 (lock un-regenerable), ARC-065 (audit false green). The recommendation to R07 is in
+`dependency-remediation-attempt.md`, including the explicit instruction _not_ to use overrides to silence
+the gate.
+
+Method note: I trusted the first "0 advisories" result for one step before checking the installed version,
+and that single check is what caught the false green. Any future audit claim in this directory should be
+read alongside an installed-version check, not on its own.

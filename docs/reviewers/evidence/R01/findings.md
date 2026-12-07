@@ -1406,33 +1406,6 @@ unreadable row is still customer data.
 
 Owner: unassigned; proposed R03 with R02/R04/R08.
 
-### ARC-061 — MEDIUM: a single crash strands one document, and the checklist does not notice
-
-An unfenced claim does not duplicate work — the claim guard prevents that — but it does abandon work.
-A probe killed the only worker with `SIGKILL` **while it held a claim** (verifying `status = 'running'`
-in the database before killing) and then started a fresh process on the same database:
-11 of 12 documents completed, the twelfth stuck in `processing`, 0 jobs requeued, no duplicate audit
-rows and no duplicate job rows (`two-worker-audit-9ec567c.txt`).
-
-This is the same root cause as ARC-013 and the same mechanism as ARC-060 (whose fence is what blocks
-recovery), recorded separately because it changes what the evidence means. `ARC-AC-17`'s literal pass
-criterion — no double-processing, no crash, no duplicate audit rows — is **fully satisfied while a
-document is lost**. A reviewer who ran only that checklist item would sign it green.
-
-Scope: one document per interrupted claim, and only when no operator follows up. Duplication is
-genuinely prevented, and the happy path is clean (12/12, no duplicates, both processes healthy), so this
-is not a corrupted-data finding. It is a _silent-loss_ finding: no error, no retry, no user-visible
-signal, and recovery requires database-level knowledge or the offline CLI.
-
-Why MEDIUM rather than HIGH: the crash is a normal failure mode, but nothing is corrupted and no wrong
-data is produced; the impact is one queued document per crash needing operator attention. It is a
-strong argument for the lease/fencing protocol in ARC-013 rather than a separate defect to fix.
-
-Suggested owner: R02 with R18 (recovery protocol), R04 (surface the stuck state to the user), R19
-(runbook). No code was changed here.
-
-Owner: unassigned; proposed R02/R18 with R04/R19.
-
 ### ARC-060 — LOW: recovery requires correlating a job id the product never surfaces
 
 A worker killed mid-extraction leaves its job `running`; startup deliberately does not requeue by age,
@@ -1472,3 +1445,105 @@ should name the stale claim and R04 whether the document representation should e
 runbook wording. P6 remains unmet for the separate, larger reasons in ARC-013.
 
 Owner: unassigned; proposed R02/R04 with R18/R19.
+
+### ARC-061 — MEDIUM: a single crash strands one document, and the checklist does not notice
+
+An unfenced claim does not duplicate work — the claim guard prevents that — but it does abandon work.
+A probe killed the only worker with `SIGKILL` **while it held a claim** (verifying `status = 'running'`
+in the database before killing) and then started a fresh process on the same database:
+11 of 12 documents completed, the twelfth stuck in `processing`, 0 jobs requeued, no duplicate audit
+rows and no duplicate job rows (`two-worker-audit-9ec567c.txt`).
+
+This is the same root cause as ARC-013 and the same mechanism as ARC-060 (whose fence is what blocks
+recovery), recorded separately because it changes what the evidence means. `ARC-AC-17`'s literal pass
+criterion — no double-processing, no crash, no duplicate audit rows — is **fully satisfied while a
+document is lost**. A reviewer who ran only that checklist item would sign it green.
+
+Scope: one document per interrupted claim, and only when no operator follows up. Duplication is
+genuinely prevented, and the happy path is clean (12/12, no duplicates, both processes healthy), so this
+is not a corrupted-data finding. It is a _silent-loss_ finding: no error, no retry, no user-visible
+signal, and recovery requires database-level knowledge or the offline CLI.
+
+Why MEDIUM rather than HIGH: the crash is a normal failure mode, but nothing is corrupted and no wrong
+data is produced; the impact is one queued document per crash needing operator attention. It is a
+strong argument for the lease/fencing protocol in ARC-013 rather than a separate defect to fix.
+
+Suggested owner: R02 with R18 (recovery protocol), R04 (surface the stuck state to the user), R19
+(runbook). No code was changed here.
+
+Owner: unassigned; proposed R02/R18 with R04/R19.
+
+### ARC-062 — MEDIUM: the CI `Verify` job fails on a critical production advisory
+
+`npm audit --omit=dev --audit-level=moderate` (`.github/workflows/ci.yml:34`) exits **1** on the merged
+`main`, so every subsequent pull request fails `Verify`. Eleven advisories: 1 critical, 3 high, 7
+moderate (`dependency-advisories.md`).
+
+The critical one is `cross-spawn@7.0.6` (GHSA-ghv9-86vm-4v8m — command injection on Windows when spawning
+batch files or paths with backslashes; fixed in 7.1.1, non-breaking). Reachability is narrow: the only path
+is `@idcp/mobile → react-native → @react-native/community-cli-plugin → dev-middleware → debugger-shell`,
+a Metro/React Native **development** tool. `npm ls cross-spawn --omit=dev --workspace apps/backend` and
+`--workspace apps/desktop` both return empty. It appears in the production audit because `react-native` is
+declared in `dependencies` rather than `devDependencies` in `apps/mobile/package.json`.
+
+So this is a blocking CI failure and a Windows-only development-tool risk — not evidence of a remotely
+exploitable shipped binary. Fixing the declaration and running `npm audit fix` is a dependency decision
+for R07, whose own P1 gates on exactly this condition.
+
+Owner: unassigned; proposed R07 with R19 (build pipeline).
+
+### ARC-063 — MEDIUM: an unused dependency carries two high advisories and contradicts DEC-006
+
+`socket.io-client` is declared at `apps/mobile/package.json:22` and **imported nowhere** — a repository-wide
+search outside manifests and the lockfile returns only prose in `PRD.json:167`, `CHANGELOG.md:287` and
+`DECISIONS.md:83`, the last of which justifies it as the transport for "job progress updates on flaky
+mobile networks".
+
+Three facts coincide: DEC-006 claims Socket.IO is the realtime transport, the adapter was never built
+(`realtime/hub.ts:1-8`, ARC-052), and the mobile app contains **no realtime transport at all** — no
+`EventSource`, `WebSocket` or Socket.IO import under `apps/mobile/src`. Meanwhile the unused declaration is
+what pulls `engine.io-client` and `ws` — both **high** advisories — into the production tree.
+
+Removing it would clear both highs and remove a dependency justified by a decision nobody implemented. It
+was not removed here because that is R07's and R02's call, and because planned work might depend on it.
+
+Owner: unassigned; proposed R07 with R02 (mobile realtime) and R20 (DEC-006 status).
+
+### ARC-064 — MEDIUM: the lockfile cannot be regenerated, which blocks dependency remediation
+
+A clean resolution of the workspace is unsatisfiable. `apps/mobile` pins `react@19.2.0` while
+`react-native@0.86.2` declares peer `react@^19.2.3`, so:
+
+```sh
+rm package-lock.json && npm install --package-lock-only
+# npm error Could not resolve dependency:
+# npm error peer react@"^19.2.3" from react-native@0.86.2
+```
+
+A lock is produced only with `--legacy-peer-deps`. The committed lock _does_ install (verified: `npm ci`
+in a clean directory adds 1,120 packages), because `npm ci` ignores peer conflicts — so the lock is
+**installable but un-regenerable**, and CI never notices.
+
+Consequences: `overrides` silently fail to apply (an `archiver` override left 5.3.2 installed while audit
+reported zero — `dependency-remediation-attempt.md`), and every future dependency change starts from a
+graph npm cannot rebuild. Fixing the `react` pin is a prerequisite for remediating ARC-062, not a
+side-quest.
+
+Owner: unassigned; proposed R07 with R19 (build pipeline).
+
+### ARC-065 — MEDIUM: `npm audit` can report zero while a vulnerable package is installed
+
+While testing an override-based fix, `npm audit --omit=dev` reported **0 advisories** at the same moment
+`node -p "require('./node_modules/archiver/package.json').version"` returned the vulnerable **5.3.2**.
+Removing the override also reported 0; the true count of 11 returned only after both manifests were
+restored from backup (`dependency-remediation-attempt.md` §3).
+
+Scope matters in both directions. `npm audit` is a useful signal and this is not a claim that npm is
+broken by design — an inconsistent lock/manifest pair is a known way to get a stale report. The finding is
+that CI gates on `npm audit` alone (`ci.yml:34`), so a green audit can coexist with a vulnerable installed
+tree, and a remediation accepted on that evidence may leave the exposure in place.
+
+Suggested control: assert installed versions in the gate, e.g. a check that `node_modules/<pkg>` matches
+the lock for the packages under remediation, so "upgraded" is verified rather than inferred.
+
+Owner: unassigned; proposed R07 with R19.
