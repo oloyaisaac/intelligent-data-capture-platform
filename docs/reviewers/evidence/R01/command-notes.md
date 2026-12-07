@@ -397,3 +397,26 @@ which produced a 401 instead of a stream. Corrected claim.
 
 The code tree is byte-identical between `9ec567c` (the baseline all evidence was gathered against) and
 the merged `main`: 0 non-document paths changed. `baseline-equivalence.txt`.
+
+## Register validation pass
+
+Purpose: check whether the findings are _right_, not produce more of them. One finding (ARC-060) had
+already been wrong once, so the current-state claims were re-verified against source and against their
+own regression suites.
+
+```sh
+rg -n 'ai_provider' apps/backend/src            # ARC-049: storage/CRUD only, no OCR selection read
+sed -n '445,455p' apps/backend/src/services/container.ts   # ARC-051: pairing limiter from an "upload" key
+sed -n '215,228p' apps/desktop/src/main/electron-main.ts   # ARC-055: constant up_to_date
+sed -n '70,90p' apps/backend/src/http/routes/realtime-routes.ts  # ARC-058: no reply.raw close handler
+sed -n '94,110p' apps/backend/src/http/app.ts      # access log uses routeOptions.url, not the URL
+
+env -u IDCP_TEST_DB_DRIVER -u DATABASE_URL npm test -- --runInBand --selectProjects backend \
+  --runTestsByPath apps/backend/test/{connector-boundary,connector-config-risk,connector-throw,\
+connector-success-boundary,connector-registry-error}.test.ts           # 5 suites / 9 tests pass
+# ...plus 8 more connector/workflow/export suites: 13 suites / 48 tests pass in total
+```
+
+One instrument note: `npm test` failed with `jest: not found` because `node_modules` had been pruned
+again; `ELECTRON_SKIP_BINARY_DOWNLOAD=1 npm ci --no-audit --no-fund` restored it. Same pattern as the
+earlier prettier incident — the environment does not preserve installed dependencies between turns.

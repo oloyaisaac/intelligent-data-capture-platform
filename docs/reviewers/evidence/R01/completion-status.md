@@ -48,6 +48,14 @@ residue that `JWT_SECRET` remains a decryption fallback (`container.ts:146`, `cr
 R-16, R-24 confirmed; R-21 partly confirmed. `assessment-notes.md` is now labelled as the superseded
 draft it is.
 
+## Register validation
+
+`finding-validation.md` re-checks the findings that assert a _current-state_ defect rather than trusting
+the prose. Four were verified against source (ARC-049, ARC-051, ARC-055, ARC-058), thirteen regression
+suites (48 tests) were re-run for the connector/workflow/export block, and one plausible finding — the SSE
+query-string access token — was **refuted** because access logs, error logs and audit all record the route
+pattern rather than the URL. ARC-040 is now stated precisely, with corrected text supplied for R20.
+
 ## Every currently recorded open finding
 
 | Finding        | Remaining issue                                                                                                                                                                                                                                                                                       |
