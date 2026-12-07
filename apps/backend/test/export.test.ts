@@ -1,4 +1,4 @@
-import ExcelJS from 'exceljs';
+import { unzipSync, strFromU8 } from 'fflate';
 import { parseCsv } from '@idcp/shared';
 import {
   approveDocument,
@@ -11,6 +11,37 @@ import {
   type Harness,
   type TestAccount,
 } from './helpers';
+
+/**
+ * Read the sheet of an XLSX produced by the export writer. The writer only ever emits inline
+ * strings, numbers and booleans, so a cell holding untrusted text can never come back as a
+ * formula. Values are returned as the raw XML text with entities decoded.
+ */
+function readSheet(buffer: Buffer): { headers: string[]; rows: (string | null)[][] } {
+  const files = unzipSync(new Uint8Array(buffer));
+  const part = files['xl/worksheets/sheet1.xml'];
+  if (!part) throw new Error('export is missing its worksheet part');
+  const decode = (value: string): string =>
+    value
+      .replace(/&lt;/gu, '<')
+      .replace(/&gt;/gu, '>')
+      .replace(/&quot;/gu, '"')
+      .replace(/&apos;/gu, "'")
+      .replace(/&amp;/gu, '&');
+  const rows = [...strFromU8(part).matchAll(/<row r="(\d+)">(.*?)<\/row>/gu)].map((match) =>
+    [...match[2]!.matchAll(/<c r="([A-Z]+)\d+"[^>]*>(.*?)<\/c>/gu)].map((cell) => {
+      const inner = cell[2] ?? '';
+      const value = /<v>([^<]*)<\/v>/u.exec(inner) ?? /<t[^>]*>([^<]*)<\/t>/u.exec(inner);
+      return value ? decode(value[1]!) : null;
+    }),
+  );
+  return { headers: (rows[0] ?? []).map((cell) => cell ?? ''), rows: rows.slice(1) };
+}
+
+/** The worksheet as a single string, for assertions about what must never be written. */
+function readWorksheetXml(buffer: Buffer): string {
+  return strFromU8(unzipSync(new Uint8Array(buffer))['xl/worksheets/sheet1.xml']!);
+}
 
 describe('exports (EXPORT-001, EXPORT-002)', () => {
   let harness: Harness;
@@ -126,11 +157,10 @@ Total: UGX 10,000`);
       `/api/v1/exports/${xlsx.json<{ id: string }>().id}/download`,
       account.accessToken,
     );
-    const workbook = new ExcelJS.Workbook();
-    await workbook.xlsx.load(xlsxDownload.buffer() as unknown as ArrayBuffer);
-    const cell = workbook.getWorksheet('Records')!.getCell('C2');
-    expect(cell.type).toBe(ExcelJS.ValueType.String);
-    expect(cell.value).toBe('=1+1');
+    const cell = readSheet(xlsxDownload.buffer()).rows[0]![2];
+    expect(cell).toBe('=1+1');
+    // Untrusted text must never be emitted as a <f> formula element.
+    expect(readWorksheetXml(xlsxDownload.buffer())).not.toMatch(/<f>/u);
   });
 
   it('escapes user-selected formula-like CSV column headers', async () => {
@@ -189,11 +219,9 @@ Total: UGX 10,000`);
       `/api/v1/exports/${exportId}/download`,
       account.accessToken,
     );
-    const workbook = new ExcelJS.Workbook();
-    await workbook.xlsx.load(download.buffer() as unknown as ArrayBuffer);
-    const cell = workbook.getWorksheet('Records')!.getCell('C1');
-    expect(cell.type).toBe(ExcelJS.ValueType.String);
-    expect(cell.value).toBe('=1+1');
+    const sheet = readSheet(download.buffer());
+    expect(sheet.headers[2]).toBe("'=1+1");
+    expect(readWorksheetXml(download.buffer())).not.toMatch(/<f>/u);
   });
 
   it('preserves positions when XLSX projections repeat or collide with metadata columns', async () => {
@@ -212,15 +240,14 @@ Total: UGX 10,000`);
       );
     };
     const csv = parseCsv((await downloadExport('csv')).body);
-    const workbook = new ExcelJS.Workbook();
-    await workbook.xlsx.load((await downloadExport('xlsx')).buffer() as unknown as ArrayBuffer);
-    const sheet = workbook.getWorksheet('Records')!;
+    const sheet = readSheet((await downloadExport('xlsx')).buffer());
     expect(csv[0]).toEqual(['document_id', 'document_type', ...columns]);
     expect(csv[1]![0]).toBe(documentId);
     expect(csv[1]![3]).not.toBe('');
     for (let index = 0; index < csv[0]!.length; index++) {
-      expect(sheet.getRow(1).getCell(index + 1).value).toBe(csv[0]![index]);
-      expect(String(sheet.getRow(2).getCell(index + 1).value ?? '')).toBe(csv[1]![index]);
+      // Excel header cells are formula-defused exactly as CSV headers are.
+      expect(sheet.headers[index]!.replace(/^'/u, '')).toBe(csv[0]![index]!.replace(/^'/u, ''));
+      expect(String(sheet.rows[0]![index] ?? '')).toBe(csv[1]![index]);
     }
   });
 
@@ -240,14 +267,8 @@ Total: UGX 10,000`);
       if (format === 'csv') {
         expect(parseCsv(download.body)[1]!.slice(2)).toEqual(['', '', '']);
       } else {
-        const workbook = new ExcelJS.Workbook();
-        await workbook.xlsx.load(download.buffer() as unknown as ArrayBuffer);
-        const row = workbook.getWorksheet('Records')!.getRow(2);
-        expect([row.getCell(3).value, row.getCell(4).value, row.getCell(5).value]).toEqual([
-          null,
-          null,
-          null,
-        ]);
+        const row = readSheet(download.buffer()).rows[0]!;
+        expect([row[2] ?? null, row[3] ?? null, row[4] ?? null]).toEqual([null, null, null]);
       }
     }
   });
@@ -290,14 +311,8 @@ Total: UGX 10,000`);
       if (format === 'csv') {
         expect(parseCsv(download.body)[1]!.slice(2)).toEqual(['one', 'two', 'three']);
       } else {
-        const workbook = new ExcelJS.Workbook();
-        await workbook.xlsx.load(download.buffer() as unknown as ArrayBuffer);
-        const row = workbook.getWorksheet('Records')!.getRow(2);
-        expect([row.getCell(3).value, row.getCell(4).value, row.getCell(5).value]).toEqual([
-          'one',
-          'two',
-          'three',
-        ]);
+        const row = readSheet(download.buffer()).rows[0]!;
+        expect([row[2], row[3], row[4]]).toEqual(['one', 'two', 'three']);
       }
     }
   });
@@ -319,45 +334,51 @@ Total: UGX 10,000`);
     );
     expect(download.statusCode).toBe(200);
 
-    const workbook = new ExcelJS.Workbook();
-    await workbook.xlsx.load(download.buffer() as unknown as ArrayBuffer);
-    const sheet = workbook.getWorksheet('Records');
-    expect(sheet).toBeDefined();
-
-    const header = (sheet!.getRow(1).values as unknown[]).slice(1).map(String);
-    expect(header).toContain('document_id');
-    expect(header).toContain('total.amount');
-    expect(sheet!.rowCount).toBeGreaterThanOrEqual(2);
-    expect(header.length).toBeGreaterThan(2);
+    const files = unzipSync(new Uint8Array(download.buffer()));
+    for (const part of [
+      '[Content_Types].xml',
+      '_rels/.rels',
+      'xl/workbook.xml',
+      'xl/_rels/workbook.xml.rels',
+      'xl/styles.xml',
+      'xl/worksheets/sheet1.xml',
+    ]) {
+      expect(Object.keys(files)).toContain(part);
+    }
+    const { headers, rows } = readSheet(download.buffer());
+    expect(headers).toContain('document_id');
+    expect(headers).toContain('total.amount');
+    expect(rows.length).toBeGreaterThanOrEqual(1);
+    expect(headers.length).toBeGreaterThan(2);
   });
 
-  it('round-trips ExcelJS extended conditional formatting with generated UUIDs', async () => {
-    // ExcelJS uses uuid.v4 when serializing extended data-bar rules. The scoped
-    // uuid override must remain compatible even though normal exports do not use this path.
-    const workbook = new ExcelJS.Workbook();
-    const sheet = workbook.addWorksheet('Formatting');
-    sheet.getCell('A1').value = 42;
-    // ExcelJS's TypeScript declarations omit color and the generated x14Id.
-    const rule: ExcelJS.DataBarRuleType & { color: { argb: string }; x14Id?: string } = {
-      type: 'dataBar',
-      priority: 1,
-      gradient: false,
-      cfvo: [{ type: 'min' }, { type: 'max' }],
-      color: { argb: 'FF638EC6' },
-    };
-    sheet.addConditionalFormatting({ ref: 'A1:A2', rules: [rule] });
+  it('writes schema-valid OOXML parts, bold header and frozen pane', async () => {
+    const account = await registerAccount(harness);
+    await approvedInvoice(account);
+    const created = await harness.api.json('POST', '/api/v1/exports', {
+      token: account.accessToken,
+      body: { format: 'xlsx' },
+    });
+    const download = await harness.api.download(
+      `/api/v1/exports/${created.json<{ id: string }>().id}/download`,
+      account.accessToken,
+    );
+    const xml = readWorksheetXml(download.buffer());
 
-    const buffer = await workbook.xlsx.writeBuffer();
-    const id = rule.x14Id;
-    expect(id).toMatch(/^\{[0-9A-F]{8}-[0-9A-F]{4}-4[0-9A-F]{3}-[89AB][0-9A-F]{3}-[0-9A-F]{12}\}$/);
-    const loaded = new ExcelJS.Workbook();
-    await loaded.xlsx.load(buffer);
-    const restored = loaded.getWorksheet('Formatting')!;
-    expect(restored.getCell('A1').value).toBe(42);
-    const formatting = restored as unknown as {
-      conditionalFormattings: Array<{ rules: Array<{ type: string }> }>;
-    };
-    expect(formatting.conditionalFormattings[0]!.rules[0]!.type).toBe('dataBar');
+    // Element order inside <worksheet> is fixed by the schema: dimension before sheetViews.
+    expect(xml.indexOf('<dimension')).toBeLessThan(xml.indexOf('<sheetViews'));
+    expect(xml.indexOf('<sheetViews')).toBeLessThan(xml.indexOf('<cols'));
+    expect(xml.indexOf('<cols')).toBeLessThan(xml.indexOf('<sheetData'));
+    // Every cell carries an absolute reference; a bare column letter would shift cells on read.
+    expect(xml).toMatch(/<c r="[A-Z]+1"/u);
+    // Header row is bold (style 1), data rows are not.
+    expect(xml).toMatch(/<c r="A1" s="1"/u);
+    expect(xml).toMatch(/<c r="A2"(?! s=)/u);
+    // Untrusted text is never written as a formula element.
+    expect(xml).not.toMatch(/<f>/u);
+    expect(strFromU8(unzipSync(new Uint8Array(download.buffer()))['xl/styles.xml']!)).toContain(
+      '<b/>',
+    );
   });
 
   it('produces a headers-only file when nothing matches', async () => {

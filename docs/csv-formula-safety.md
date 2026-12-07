@@ -20,7 +20,9 @@ interpret an apostrophe differently. Test the actual supported tools and workflo
 files as data, and avoid opening them with unnecessary privileges or external data connections.
 The explicit `escapeFormulas: false` library option disables the protection and is not suitable for
 production spreadsheet exports. Other export or connector implementations need independent review.
-ExcelJS writes tested formula-looking XLSX column names as string cells; this is not a complete
+The XLSX writer emits every untrusted value as an inline string and never writes a `<f>` element,
+so a formula-looking value cannot be evaluated by construction; tested formula-looking XLSX column
+names are additionally defused with the same helper as CSV. This is not a complete
 review of all XLSX content or consumer behavior.
 
 No existing CSV files, destination data, logs, copies or backups are changed by these fixes. In

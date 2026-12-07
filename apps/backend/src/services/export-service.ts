@@ -6,7 +6,6 @@ import {
   type ExportRecord,
   type Udm,
 } from '@idcp/shared';
-import ExcelJS from 'exceljs';
 import type { Config } from '../config';
 import type { Logger } from '../logger';
 import type { DocumentsRepository } from '../repositories/document-repo';
@@ -14,6 +13,7 @@ import type { ExportsRepository } from '../repositories/connector-repo';
 import type { AuditRepository } from '../repositories/system-repo';
 import type { ReviewsRepository } from '../repositories/review-repo';
 import type { ExportRow } from '../repositories/types';
+import { buildXlsx } from './xlsx-writer';
 import {
   buildStorageKey,
   extensionForMimeType,
@@ -258,25 +258,8 @@ export class ExportService {
   }
 
   private async buildWorkbook(table: ExportTable): Promise<Buffer> {
-    const workbook = new ExcelJS.Workbook();
-    workbook.creator = 'IDCP';
-    workbook.created = new Date();
-    const sheet = workbook.addWorksheet('Records');
-
-    sheet.columns = table.headers.map((header) => ({
-      header,
-      width: Math.min(Math.max(header.length + 4, 14), 48),
-    }));
-    sheet.getRow(1).font = { bold: true };
-    sheet.views = [{ state: 'frozen', ySplit: 1 }];
-
-    // Headers are user-selected and may repeat or resemble object prototype properties. Rows
-    // are positional, so never use those headers as object/ExcelJS column keys.
-    for (const row of table.rows) {
-      sheet.addRow(row);
-    }
-
-    const buffer = await workbook.xlsx.writeBuffer();
-    return Buffer.from(buffer);
+    // Headers are user-selected and may repeat or resemble object prototype properties. Rows are
+    // positional, so headers are never used as object keys on the way out.
+    return buildXlsx({ name: 'Records', headers: table.headers, rows: table.rows });
   }
 }

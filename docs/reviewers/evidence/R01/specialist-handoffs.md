@@ -86,3 +86,13 @@ application.
 It matters to a migration owner: any repair or migration that rewrites those columns bypasses the write-path
 invariant and is then trusted by `toDefinition`/`toRun`. Whoever changes them owns the check the cast omits.
 Detail in `thin-read-closure.md`.
+
+## ARC-067 — resolved, no handoff needed
+
+Recorded here so the routing table is complete rather than for action. The XLSX export chain was
+replaced with a direct OOXML writer (`services/xlsx-writer.ts`) after ARC-066 established that no
+non-breaking upgrade existed. The only reviewer with a residual interest is **R07**, and the ask is
+narrow: confirm that removing `exceljs` and the ExcelJS-scoped `uuid` override from the production
+dependency tree satisfies the P1 security clause, and keep the packaging-chain advisories
+(`electron-builder` -> `tar`/`glob`) as their own tracked item — a `tar@8` override was tested and
+makes `npm install` fail resolution outright, so it is not a fix.

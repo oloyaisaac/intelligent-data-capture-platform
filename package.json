@@ -59,9 +59,6 @@
       "metro": "0.84.6",
       "metro-config": "0.84.6",
       "metro-core": "0.84.6"
-    },
-    "exceljs": {
-      "uuid": "^11.1.1"
     }
   }
 }
