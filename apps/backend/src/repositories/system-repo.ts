@@ -3,6 +3,13 @@ import type { Database } from '../db/database';
 import { nowIso } from '../db/database';
 import type { AuditLogRow, JobRow } from './types';
 
+/** Identity of the worker claiming a job. The fence makes a stale claim's writes detectable. */
+export interface ClaimOptions {
+  owner: string;
+  fence: string;
+  now?: string;
+}
+
 export class JobsRepository {
   constructor(private readonly db: Database) {}
 
@@ -28,6 +35,9 @@ export class JobsRepository {
       started_at: null,
       finished_at: null,
       created_at: nowIso(),
+      claim_owner: null,
+      claim_fence: null,
+      heartbeat_at: null,
     };
     await this.db.execute(
       `INSERT INTO jobs (id, organisation_id, type, document_id, payload, status, attempts, max_attempts, run_after, created_at)
@@ -88,7 +98,8 @@ export class JobsRepository {
    * The queued/runnable predicate is also rechecked. This prevents concurrent claims by these
    * binaries but does not make retries, crash recovery or external effects exactly-once.
    */
-  async claimNext(now: string = nowIso()): Promise<JobRow | null> {
+  async claimNext(options: ClaimOptions): Promise<JobRow | null> {
+    const now = options.now ?? nowIso();
     return this.db.transaction(async (tx) => {
       // Job before document matches the worker's publication/failure lock order. SKIP LOCKED
       // allows other jobs to make progress instead of waiting behind a busy candidate.
@@ -138,20 +149,22 @@ export class JobsRepository {
         if (running) return null;
       }
       return tx.one<JobRow>(
-        `UPDATE jobs SET status = 'running', started_at = ?, attempts = attempts + 1
+        `UPDATE jobs SET status = 'running', started_at = ?, attempts = attempts + 1,
+           claim_owner = ?, claim_fence = ?, heartbeat_at = ?
          WHERE id = ? AND status = 'queued' AND (run_after IS NULL OR run_after <= ?)
          RETURNING *`,
-        [now, candidate.id, now],
+        [now, options.owner, options.fence, now, candidate.id, now],
       );
     });
   }
 
   /** Lock and validate a claim inside a transaction, serialising against recovery on PostgreSQL. */
-  async lockRunning(id: string, attempt: number): Promise<boolean> {
+  async lockRunning(id: string, attempt: number, fence: string): Promise<boolean> {
     const lock = this.db.driver === 'postgres' ? ' FOR UPDATE' : '';
     const row = await this.db.one<{ id: string }>(
-      `SELECT id FROM jobs WHERE id = ? AND status = 'running' AND attempts = ?${lock}`,
-      [id, attempt],
+      `SELECT id FROM jobs WHERE id = ? AND status = 'running' AND attempts = ?
+       AND claim_fence = ?${lock}`,
+      [id, attempt, fence],
     );
     return row !== null;
   }
@@ -161,31 +174,50 @@ export class JobsRepository {
     organisationId: string,
     id: string,
     attempt: number,
+    fence: string,
   ): Promise<boolean> {
     const lock = this.db.driver === 'postgres' ? ' FOR UPDATE' : '';
     const row = await this.db.one<{ id: string }>(
       `SELECT id FROM jobs WHERE id = ? AND organisation_id = ? AND type = 'retention_purge'
-       AND status = 'running' AND attempts = ?${lock}`,
-      [id, organisationId, attempt],
+       AND status = 'running' AND attempts = ? AND claim_fence = ?${lock}`,
+      [id, organisationId, attempt, fence],
     );
     return row !== null;
   }
 
   /** Guard the job row against completion by a claim that has been recovered or replaced. */
-  async markSucceeded(id: string, attempt: number): Promise<boolean> {
+  async markSucceeded(id: string, attempt: number, fence: string): Promise<boolean> {
     const updated = await this.db.one<{ id: string }>(
       `UPDATE jobs SET status = 'succeeded', finished_at = ?, last_error = NULL
-       WHERE id = ? AND status = 'running' AND attempts = ? RETURNING id`,
-      [nowIso(), id, attempt],
+       WHERE id = ? AND status = 'running' AND attempts = ? AND claim_fence = ? RETURNING id`,
+      [nowIso(), id, attempt, fence],
     );
     return updated !== null;
   }
 
+  /**
+   * Record liveness for a claim. Returns false when the fence is stale, which is the signal a
+   * worker uses to notice it has been superseded.
+   */
+  async heartbeat(id: string, fence: string, now: string = nowIso()): Promise<boolean> {
+    const row = await this.db.one<{ id: string }>(
+      `UPDATE jobs SET heartbeat_at = ?
+       WHERE id = ? AND status = 'running' AND claim_fence = ? RETURNING id`,
+      [now, id, fence],
+    );
+    return row !== null;
+  }
+
   /** Retry with exponential backoff, or mark dead once attempts are exhausted. */
-  async markFailed(id: string, attempt: number, error: string): Promise<'dead' | 'queued' | null> {
+  async markFailed(
+    id: string,
+    attempt: number,
+    fence: string,
+    error: string,
+  ): Promise<'dead' | 'queued' | null> {
     const job = await this.db.one<JobRow>(
-      `SELECT * FROM jobs WHERE id = ? AND status = 'running' AND attempts = ?`,
-      [id, attempt],
+      `SELECT * FROM jobs WHERE id = ? AND status = 'running' AND attempts = ? AND claim_fence = ?`,
+      [id, attempt, fence],
     );
     if (!job) return null;
     const exhausted = job.attempts >= job.max_attempts;
@@ -194,7 +226,7 @@ export class JobsRepository {
     // changed the row in between. This fences only this row, not the job's other side effects.
     const updated = await this.db.one<{ id: string }>(
       `UPDATE jobs SET status = ?, finished_at = ?, last_error = ?, run_after = ?
-       WHERE id = ? AND status = 'running' AND attempts = ? RETURNING id`,
+       WHERE id = ? AND status = 'running' AND attempts = ? AND claim_fence = ? RETURNING id`,
       [
         exhausted ? 'dead' : 'queued',
         exhausted ? nowIso() : null,
@@ -202,6 +234,7 @@ export class JobsRepository {
         exhausted ? job.run_after : new Date(Date.now() + backoffMs).toISOString(),
         id,
         attempt,
+        fence,
       ],
     );
     return updated ? (exhausted ? 'dead' : 'queued') : null;

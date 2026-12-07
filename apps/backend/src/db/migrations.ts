@@ -577,6 +577,20 @@ export const MIGRATIONS: Migration[] = [
     id: '017_api_key_expiry',
     sql: ['ALTER TABLE api_keys ADD COLUMN expires_at TEXT'],
   },
+  {
+    // Fencing token for P6. A claim is identified by (owner, fence): the worker that claims a job
+    // generates a fence, and every subsequent mutation of that job or its document must present
+    // it. A recovered claim's fence is stale, so its completion, failure and document writes are
+    // rejected instead of silently overwriting the new owner's work. Existing rows have no claim
+    // in flight at migration time, so NULL means "unclaimed" and is valid for every old row.
+    id: '018_job_claim_fence',
+    sql: [
+      'ALTER TABLE jobs ADD COLUMN claim_owner TEXT',
+      'ALTER TABLE jobs ADD COLUMN claim_fence TEXT',
+      'ALTER TABLE jobs ADD COLUMN heartbeat_at TEXT',
+      'CREATE INDEX idx_jobs_heartbeat ON jobs(status, heartbeat_at)',
+    ],
+  },
 ];
 
 export async function applyMigrations(db: Database): Promise<string[]> {

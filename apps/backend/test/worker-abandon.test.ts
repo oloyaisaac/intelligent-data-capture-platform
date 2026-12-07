@@ -3,6 +3,11 @@ import { JobsRepository } from '../src/repositories/system-repo';
 import { WorkerRecoveryRepository } from '../src/repositories/worker-recovery-repo';
 import { createHarness, registerAccount } from './helpers';
 
+/** Mint a claim identity for tests; production workers mint one per claim. */
+function claimFence(seed: string): { owner: string; fence: string } {
+  return { owner: 'test', fence: `test-${seed}-${Math.random().toString(36).slice(2)}` };
+}
+
 const input = (id: string, attempt = 1) => ({
   id,
   attempt,
@@ -19,7 +24,7 @@ it.each(['queued', 'processing'] as const)(
       const upload = await harness.api.upload(account.accessToken);
       const documentId = upload.json<{ id: string }>().id;
       const jobs = new JobsRepository(harness.db);
-      const claimed = await jobs.claimNext();
+      const claimed = await jobs.claimNext(claimFence(Math.random().toString(36)));
       expect(claimed?.document_id).toBe(documentId);
       await harness.db.execute('UPDATE documents SET status = ? WHERE id = ?', [
         status,
@@ -43,7 +48,7 @@ it.each(['queued', 'processing'] as const)(
         await harness.db.one('SELECT status, deleted_at FROM documents WHERE id = ?', [documentId]),
       ).toEqual({ status: 'failed', deleted_at: null });
       expect(await harness.storage.exists(key)).toBe(true);
-      expect(await jobs.claimNext()).toBeNull();
+      expect(await jobs.claimNext(claimFence(Math.random().toString(36)))).toBeNull();
       const audit = await harness.db.one<{
         actor_type: string;
         actor_id: string | null;
@@ -86,7 +91,7 @@ it.each(['other-job', 'deleted', 'extracted', 'missing'] as const)(
       const upload = await harness.api.upload(account.accessToken);
       const documentId = upload.json<{ id: string }>().id;
       const jobs = new JobsRepository(harness.db);
-      const claimed = (await jobs.claimNext())!;
+      const claimed = (await jobs.claimNext(claimFence(Math.random().toString(36))))!;
       if (scenario === 'other-job') {
         const other = await jobs.enqueue({
           organisationId: account.organisationId,
@@ -183,7 +188,7 @@ it('rolls back the job and document when the abandonment audit fails', async () 
     const upload = await harness.api.upload(account.accessToken);
     const documentId = upload.json<{ id: string }>().id;
     const jobs = new JobsRepository(harness.db);
-    const claimed = (await jobs.claimNext())!;
+    const claimed = (await jobs.claimNext(claimFence(Math.random().toString(36))))!;
     await harness.db.execute("UPDATE documents SET status = 'processing' WHERE id = ?", [
       documentId,
     ]);
@@ -226,7 +231,7 @@ it('allows only one of competing requeue and abandonment and records the winning
       organisationId: account.organisationId,
       type: 'retention_purge',
     });
-    expect((await jobs.claimNext())?.id).toBe(job.id);
+    expect((await jobs.claimNext(claimFence(Math.random().toString(36))))?.id).toBe(job.id);
     const recovery = new WorkerRecoveryRepository(harness.db);
     const [abandoned, requeued] = await Promise.all([
       recovery.abandonWithAudit(input(job.id)),
@@ -259,7 +264,7 @@ it('does not duplicate abandonment after a committed transaction loses acknowled
       organisationId: account.organisationId,
       type: 'retention_purge',
     });
-    expect((await jobs.claimNext())?.id).toBe(job.id);
+    expect((await jobs.claimNext(claimFence(Math.random().toString(36))))?.id).toBe(job.id);
     const ambiguous = {
       transaction: async <T>(run: (db: Database) => Promise<T>): Promise<T> => {
         await harness.db.transaction(run);

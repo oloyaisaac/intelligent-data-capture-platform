@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { parseUdm, requiresReview } from '@idcp/shared';
 import type { Config } from '../config';
 import type { Logger } from '../logger';
@@ -8,6 +9,7 @@ import {
   WORKER_UNKNOWN_FAILED,
 } from '../domain/worker-errors';
 import type {
+  ClaimRef,
   DocumentPagesRepository,
   DocumentsRepository,
   ExtractionsRepository,
@@ -47,7 +49,10 @@ export interface WorkerTransactionRepositories {
 }
 
 export interface WorkerRepositories {
-  jobs: Pick<JobsRepository, 'claimNext' | 'countRunning' | 'markSucceeded' | 'markFailed'>;
+  jobs: Pick<
+    JobsRepository,
+    'claimNext' | 'countRunning' | 'markSucceeded' | 'markFailed' | 'heartbeat'
+  >;
   orgs: Pick<OrganisationsRepository, 'findById'>;
   transaction<T>(run: (repositories: WorkerTransactionRepositories) => Promise<T>): Promise<T>;
 }
@@ -77,6 +82,26 @@ export class Worker {
     this.jobs = repositories.jobs;
     this.orgs = repositories.orgs;
     this.transaction = repositories.transaction;
+  }
+
+  /** Identity of this worker process, written to every job it claims. */
+  private readonly ownerId = `worker-${process.pid}`;
+
+  /**
+   * Mint a fencing token for a claim. It is written to the job row at claim time and must be
+   * presented by every later mutation of that job or its document, so a claim that was recovered
+   * while its owner was merely slow can no longer publish results.
+   */
+  private newFence(): string {
+    return `${this.ownerId}:${Date.now().toString(36)}:${randomUUID()}`;
+  }
+
+  /**
+   * Record liveness for a claim. Recovery refuses to requeue a job whose heartbeat is recent, which
+   * is what stops a reclaim from stealing work from a slow but healthy worker.
+   */
+  private async heartbeat(claim: ClaimRef): Promise<void> {
+    await this.jobs.heartbeat(claim.jobId, claim.fence);
   }
 
   /**
@@ -177,30 +202,33 @@ export class Worker {
   private async drainLoop(generation: number): Promise<number> {
     let processed = 0;
     while (this.generation === generation) {
-      const job = await this.jobs.claimNext();
+      const fence = this.newFence();
+      const job = await this.jobs.claimNext({ owner: this.ownerId, fence });
       if (!job) return processed;
+      // The claim we hold is identified by its fence; every mutation below presents it.
+      const claim: ClaimRef = { jobId: job.id, attempt: job.attempts, fence };
       // If stop began while claimNext was in flight, finish the claimed job rather than strand it.
-      await this.processJob(job);
+      await this.processJob(job, claim);
       processed += 1;
       if (processed > 100) return processed;
     }
     return processed;
   }
 
-  async processJob(job: JobRow): Promise<void> {
+  async processJob(job: JobRow, claim: ClaimRef): Promise<void> {
     try {
       switch (job.type) {
         case 'extract_document':
           // Extraction finalises its claim atomically with the database-side effects.
-          await this.extractDocument(job);
+          await this.extractDocument(job, claim);
           return;
         case 'retention_purge':
-          await this.purge(job);
+          await this.purge(job, claim);
           break;
         default:
           throw new Error(`Unknown job type "${job.type}".`);
       }
-      if (!(await this.jobs.markSucceeded(job.id, job.attempts))) {
+      if (!(await this.jobs.markSucceeded(job.id, job.attempts, claim.fence))) {
         this.logger.warn('job completion ignored for an obsolete claim', { jobId: job.id });
       }
     } catch (error) {
@@ -218,18 +246,24 @@ export class Worker {
       const failure =
         job.type === 'extract_document' && job.document_id
           ? await this.transaction(async (repositories) => {
-              const outcome = await repositories.jobs.markFailed(job.id, job.attempts, message);
+              const outcome = await repositories.jobs.markFailed(
+                job.id,
+                job.attempts,
+                claim.fence,
+                message,
+              );
               const documentFailed =
                 outcome === 'dead'
                   ? await repositories.documents.failProcessing(
                       job.organisation_id,
                       job.document_id!,
+                      claim,
                     )
                   : false;
               return { outcome, documentFailed };
             })
           : {
-              outcome: await this.jobs.markFailed(job.id, job.attempts, message),
+              outcome: await this.jobs.markFailed(job.id, job.attempts, claim.fence, message),
               documentFailed: false,
             };
       if (!failure.outcome) {
@@ -253,14 +287,14 @@ export class Worker {
     }
   }
 
-  private async extractDocument(job: JobRow): Promise<void> {
+  private async extractDocument(job: JobRow, claim: ClaimRef): Promise<void> {
     const documentId = job.document_id;
     if (!documentId) throw new Error('extract_document job has no document.');
 
     const document = await this.transaction(async (repositories) => {
-      if (!(await repositories.jobs.lockRunning(job.id, job.attempts))) return null;
+      if (!(await repositories.jobs.lockRunning(job.id, job.attempts, claim.fence))) return null;
       const row = await repositories.documents.beginProcessing(job.organisation_id, documentId);
-      if (!row) await repositories.jobs.markSucceeded(job.id, job.attempts);
+      if (!row) await repositories.jobs.markSucceeded(job.id, job.attempts, claim.fence);
       return row;
     });
     if (!document) {
@@ -293,7 +327,7 @@ export class Worker {
       // Commit a durable reservation before invoking the provider. The job lock serializes
       // current-version offline recovery and this check; it cannot fence already-started calls.
       const reservation = await this.transaction(async (repositories) => {
-        if (!(await repositories.jobs.lockRunning(job.id, job.attempts)))
+        if (!(await repositories.jobs.lockRunning(job.id, job.attempts, claim.fence)))
           return 'obsolete' as const;
         // Reserve organisation first, then document. Failure of either must roll back both counters.
         if (
@@ -316,6 +350,9 @@ export class Worker {
       if (reservation === 'obsolete') return;
     }
 
+    // Keep the claim's heartbeat fresh while the provider runs: a slow-but-alive worker must not
+    // look abandoned to an operator.
+    await this.heartbeat(claim);
     const result = await runExtractionPipeline(
       {
         documentId,
@@ -332,13 +369,14 @@ export class Worker {
     const extraction = await this.transaction(async (repositories) => {
       // Marking the job first locks its row until commit, preventing recovery from changing the
       // claim while the document and extraction writes are in progress. A rollback restores it.
-      if (!(await repositories.jobs.markSucceeded(job.id, job.attempts))) return null;
+      if (!(await repositories.jobs.markSucceeded(job.id, job.attempts, claim.fence))) return null;
       if (
         !(await repositories.documents.finishProcessing(
           job.organisation_id,
           documentId,
           needsReview ? 'needs_review' : 'extracted',
           result.udm.documentType,
+          claim,
         ))
       )
         return null;
@@ -411,13 +449,13 @@ export class Worker {
     });
   }
 
-  private async purge(job: JobRow): Promise<void> {
+  private async purge(job: JobRow, claim: ClaimRef): Promise<void> {
     const organisation = await this.orgs.findById(job.organisation_id);
     if (!organisation) return;
     const purged = await this.documentService.purgeExpired(
       job.organisation_id,
       organisation.retention_days,
-      { id: job.id, attempt: job.attempts },
+      { id: job.id, attempt: job.attempts, fence: claim.fence },
     );
     this.logger.info('retention job finished', { organisationId: job.organisation_id, purged });
   }

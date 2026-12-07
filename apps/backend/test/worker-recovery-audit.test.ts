@@ -3,6 +3,11 @@ import { JobsRepository } from '../src/repositories/system-repo';
 import { WorkerRecoveryRepository } from '../src/repositories/worker-recovery-repo';
 import { createHarness, registerAccount } from './helpers';
 
+/** Mint a claim identity for tests; production workers mint one per claim. */
+function claimFence(seed: string): { owner: string; fence: string } {
+  return { owner: 'test', fence: `test-${seed}-${Math.random().toString(36).slice(2)}` };
+}
+
 it('rolls back recovery if its audit write fails, and audits exactly one competing recovery', async () => {
   const harness = await createHarness();
   try {
@@ -12,7 +17,12 @@ it('rolls back recovery if its audit write fails, and audits exactly one competi
       organisationId: account.organisationId,
       type: 'retention_purge',
     });
-    expect((await jobs.claimNext())?.id).toBe(job.id);
+    expect((await jobs.claimNext(claimFence(Math.random().toString(36))))?.id).toBe(job.id);
+    // Recovery refuses a live claim, so this claim must look abandoned before it can be recovered.
+    await harness.db.execute('UPDATE jobs SET heartbeat_at = ? WHERE id = ?', [
+      new Date(Date.now() - 10 * 60_000).toISOString(),
+      job.id,
+    ]);
     const input = {
       id: job.id,
       attempt: 1,

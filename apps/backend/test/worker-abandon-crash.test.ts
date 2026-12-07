@@ -9,6 +9,11 @@ import { DocumentsRepository } from '../src/repositories/document-repo';
 import { JobsRepository } from '../src/repositories/system-repo';
 import { WorkerRecoveryRepository } from '../src/repositories/worker-recovery-repo';
 
+/** Mint a claim identity for tests; production workers mint one per claim. */
+function claimFence(seed: string): { owner: string; fence: string } {
+  return { owner: 'test', fence: `test-${seed}-${Math.random().toString(36).slice(2)}` };
+}
+
 it('rolls back a killed abandonment after its audit insert and permits a reviewed retry', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'idcp-abandon-crash-'));
   const path = join(dir, 'db.sqlite');
@@ -34,7 +39,7 @@ it('rolls back a killed abandonment after its audit insert and permits a reviewe
       type: 'extract_document',
       documentId: document.id,
     });
-    expect((await jobs.claimNext())?.id).toBe(job.id);
+    expect((await jobs.claimNext(claimFence(Math.random().toString(36))))?.id).toBe(job.id);
     child = spawn(
       process.execPath,
       ['--import', 'tsx', 'test/fixtures/worker-abandon-crash-process.ts', path, job.id],

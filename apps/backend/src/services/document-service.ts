@@ -392,7 +392,7 @@ export class DocumentService {
   async purgeExpired(
     organisationId: string,
     retentionDays: number,
-    claim?: { id: string; attempt: number },
+    claim?: { id: string; attempt: number; fence: string },
   ): Promise<number> {
     if (retentionDays <= 0) return 0;
     const expired = await this.documents.findExpiredForPurge(organisationId, retentionDays);
@@ -405,7 +405,12 @@ export class DocumentService {
           // recovery transaction takes the same job lock, before organisation and document locks.
           if (
             claim &&
-            !(await repositories.jobs.lockRunningRetention(organisationId, claim.id, claim.attempt))
+            !(await repositories.jobs.lockRunningRetention(
+              organisationId,
+              claim.id,
+              claim.attempt,
+              claim.fence,
+            ))
           )
             return 'obsolete' as const;
           // Recheck the policy under an organisation lock before locking the document. This

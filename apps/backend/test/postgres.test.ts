@@ -1,3 +1,11 @@
+import type { JobsRepository as JobsRepositoryType } from '../src/repositories/system-repo';
+
+async function claimWithFence(jobs: JobsRepositoryType) {
+  const fence = `test-${randomUUID()}`;
+  const job = await jobs.claimNext({ owner: 'test', fence });
+  return job ? { job, fence } : null;
+}
+
 import { randomUUID } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -440,9 +448,10 @@ postgresDescribe('PostgreSQL production-driver smoke test (MC-04)', () => {
         organisationId: account.organisationId,
         type: 'retention_purge',
       });
-      expect((await jobs.claimNext())?.id).toBe(job.id);
+      const claim = await claimWithFence(jobs);
+      expect(claim?.job.id).toBe(job.id);
       await isolated.db.transaction(async (tx) => {
-        expect(await new JobsRepository(tx).markSucceeded(job.id, 1)).toBe(true);
+        expect(await new JobsRepository(tx).markSucceeded(job.id, 1, claim!.fence)).toBe(true);
         const locker = await tx.one<{ pid: number }>('SELECT pg_backend_pid() AS pid');
         if (!locker) throw new Error('Could not identify lock holder');
         abandonment = new WorkerRecoveryRepository(isolated.db).abandonWithAudit({
@@ -508,7 +517,8 @@ postgresDescribe('PostgreSQL production-driver smoke test (MC-04)', () => {
         organisationId: account.organisationId,
         type: 'retention_purge',
       });
-      expect((await jobs.claimNext())?.id).toBe(job.id);
+      const claim = await claimWithFence(jobs);
+      expect(claim?.job.id).toBe(job.id);
       const original = isolated.storage.delete.bind(isolated.storage);
       jest.spyOn(isolated.storage, 'delete').mockImplementation(async (key) => {
         enter();
@@ -518,6 +528,7 @@ postgresDescribe('PostgreSQL production-driver smoke test (MC-04)', () => {
       purge = isolated.services.documents.purgeExpired(account.organisationId, 90, {
         id: job.id,
         attempt: 1,
+        fence: claim!.fence,
       });
       await entered;
       abandonment = new WorkerRecoveryRepository(isolated.db).abandonWithAudit({
@@ -555,6 +566,7 @@ postgresDescribe('PostgreSQL production-driver smoke test (MC-04)', () => {
         isolated.services.documents.purgeExpired(account.organisationId, 90, {
           id: job.id,
           attempt: 1,
+          fence: claim!.fence,
         }),
       ).resolves.toBe(0);
     } finally {
@@ -575,7 +587,8 @@ postgresDescribe('PostgreSQL production-driver smoke test (MC-04)', () => {
         organisationId: account.organisationId,
         type: 'retention_purge',
       });
-      expect((await jobs.claimNext())?.id).toBe(job.id);
+      const claim = await claimWithFence(jobs);
+      expect(claim?.job.id).toBe(job.id);
       const schema = await isolated.db.one<{ schema: string }>('SELECT current_schema() AS schema');
       const url = new URL(process.env.DATABASE_URL!);
       url.searchParams.set('options', `-c search_path=${schema!.schema}`);
@@ -858,9 +871,17 @@ postgresDescribe('PostgreSQL production-driver smoke test (MC-04)', () => {
     const job = await jobs.enqueue({ organisationId: randomUUID(), type: 'test-concurrent-claim' });
     await harness.db.transaction(async (tx) => {
       await tx.one('SELECT id FROM jobs WHERE id = ? FOR UPDATE', [job.id]);
-      expect(await Promise.all([jobs.claimNext(), jobs.claimNext()])).toEqual([null, null]);
+      expect(
+        await Promise.all([
+          jobs.claimNext({ owner: 'test', fence: randomUUID() }),
+          jobs.claimNext({ owner: 'test', fence: randomUUID() }),
+        ]),
+      ).toEqual([null, null]);
     });
-    const results = await Promise.all([jobs.claimNext(), jobs.claimNext()]);
+    const results = await Promise.all([
+      jobs.claimNext({ owner: 'test', fence: randomUUID() }),
+      jobs.claimNext({ owner: 'test', fence: randomUUID() }),
+    ]);
     expect(results.filter((row) => row !== null)).toHaveLength(1);
     expect(results.find((row) => row !== null)?.id).toBe(job.id);
     expect((await jobs.findById(job.id))?.attempts).toBe(1);
@@ -884,7 +905,10 @@ postgresDescribe('PostgreSQL production-driver smoke test (MC-04)', () => {
         await tx.one('SELECT id FROM documents WHERE id = ? FOR UPDATE', [documentId]);
         const locker = await tx.one<{ pid: number }>('SELECT pg_backend_pid() AS pid');
         if (!locker) throw new Error('Could not identify document-locking session');
-        claims = Promise.all([jobs.claimNext(), jobs.claimNext()]);
+        claims = Promise.all([
+          jobs.claimNext({ owner: 'test', fence: randomUUID() }),
+          jobs.claimNext({ owner: 'test', fence: randomUUID() }),
+        ]);
         void claims.catch(() => undefined);
         const deadline = Date.now() + 10_000;
         let blocked = 0;
@@ -914,7 +938,7 @@ postgresDescribe('PostgreSQL production-driver smoke test (MC-04)', () => {
       expect(rows.filter((row) => row?.status === 'queued' && row.attempts === 0)).toHaveLength(1);
       // Leave no active extraction to interfere with later tests sharing this schema.
       const running = rows.find((row) => row?.status === 'running')!;
-      await jobs.markSucceeded(running.id, running.attempts);
+      await jobs.markSucceeded(running.id, running.attempts, running.claim_fence!);
       await harness.db.execute('DELETE FROM jobs WHERE id = ?', [
         second.id === running.id ? first.id : second.id,
       ]);
@@ -944,7 +968,10 @@ postgresDescribe('PostgreSQL production-driver smoke test (MC-04)', () => {
         ]);
         const locker = await tx.one<{ pid: number }>('SELECT pg_backend_pid() AS pid');
         if (!locker) throw new Error('Could not identify organisation-locking session');
-        claims = Promise.all([jobs.claimNext(), jobs.claimNext()]);
+        claims = Promise.all([
+          jobs.claimNext({ owner: 'test', fence: randomUUID() }),
+          jobs.claimNext({ owner: 'test', fence: randomUUID() }),
+        ]);
         void claims.catch(() => undefined);
         const deadline = Date.now() + 10_000;
         let blocked = 0;

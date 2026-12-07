@@ -122,6 +122,12 @@ it('rolls back publication on SIGKILL and requires explicit recovery before retr
     await services.worker.start();
     await services.worker.stop();
     expect((await jobs.findById(job.id))?.status).toBe('running');
+    // The killed process stopped heartbeating, so recovery may now reclaim the claim. Ageing the
+    // heartbeat is the evidence an operator needs: without it the job still looks live.
+    await db.execute('UPDATE jobs SET heartbeat_at = ? WHERE id = ?', [
+      new Date(Date.now() - 10 * 60_000).toISOString(),
+      job.id,
+    ]);
     // The killed process is gone; a real operator must also review possible external effects.
     expect(
       await new WorkerRecoveryRepository(db).requeueWithAudit({
