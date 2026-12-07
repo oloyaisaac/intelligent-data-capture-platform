@@ -67,3 +67,22 @@ blocking architectural finding or make a passing condition true.
    actually accepted. Do not invent sign-offs, exceptions or completion dates.
 
 No production action, specialist review or independent architect decision is recorded here.
+
+## Observation (not a finding) — JSON columns are trusted on read
+
+Routed to **R03** (schema and migration portability), for awareness only; this is not entered in the
+register because it is not a present defect.
+
+`repositories/types.ts` types eight JSON-carrying columns as `string` (`settings:18`, `config:182`,
+`field_map:197`, `duplicate_keys:199`, `payload:237`, `metadata:257`, `fields:266,279`). On the read path,
+**8 of 15 `JSON.parse` sites cast the result without validation** — `organisation-service.ts:175`,
+`connector-service.ts:711,713`, `workflow-service.ts:628,629,645,646`. The other seven validate
+(`decodeConnectorConfig`, `review-repo`, `toConnectorDto`).
+
+That is safe today because **all 30 writes to those columns go through `JSON.stringify` in the
+repositories**, with zero direct assignments of caller input, so malformed JSON cannot be produced by the
+application.
+
+It matters to a migration owner: any repair or migration that rewrites those columns bypasses the write-path
+invariant and is then trusted by `toDefinition`/`toRun`. Whoever changes them owns the check the cast omits.
+Detail in `thin-read-closure.md`.
