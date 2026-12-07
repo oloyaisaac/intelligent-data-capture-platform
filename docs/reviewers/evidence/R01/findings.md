@@ -1508,3 +1508,42 @@ Removing it would clear both highs and remove a dependency justified by a decisi
 was not removed here because that is R07's and R02's call, and because planned work might depend on it.
 
 Owner: unassigned; proposed R07 with R02 (mobile realtime) and R20 (DEC-006 status).
+
+### ARC-064 — MEDIUM: the lockfile cannot be regenerated, which blocks dependency remediation
+
+A clean resolution of the workspace is unsatisfiable. `apps/mobile` pins `react@19.2.0` while
+`react-native@0.86.2` declares peer `react@^19.2.3`, so:
+
+```sh
+rm package-lock.json && npm install --package-lock-only
+# npm error Could not resolve dependency:
+# npm error peer react@"^19.2.3" from react-native@0.86.2
+```
+
+A lock is produced only with `--legacy-peer-deps`. The committed lock _does_ install (verified: `npm ci`
+in a clean directory adds 1,120 packages), because `npm ci` ignores peer conflicts — so the lock is
+**installable but un-regenerable**, and CI never notices.
+
+Consequences: `overrides` silently fail to apply (an `archiver` override left 5.3.2 installed while audit
+reported zero — `dependency-remediation-attempt.md`), and every future dependency change starts from a
+graph npm cannot rebuild. Fixing the `react` pin is a prerequisite for remediating ARC-062, not a
+side-quest.
+
+Owner: unassigned; proposed R07 with R19 (build pipeline).
+
+### ARC-065 — MEDIUM: `npm audit` can report zero while a vulnerable package is installed
+
+While testing an override-based fix, `npm audit --omit=dev` reported **0 advisories** at the same moment
+`node -p "require('./node_modules/archiver/package.json').version"` returned the vulnerable **5.3.2**.
+Removing the override also reported 0; the true count of 11 returned only after both manifests were
+restored from backup (`dependency-remediation-attempt.md` §3).
+
+Scope matters in both directions. `npm audit` is a useful signal and this is not a claim that npm is
+broken by design — an inconsistent lock/manifest pair is a known way to get a stale report. The finding is
+that CI gates on `npm audit` alone (`ci.yml:34`), so a green audit can coexist with a vulnerable installed
+tree, and a remediation accepted on that evidence may leave the exposure in place.
+
+Suggested control: assert installed versions in the gate, e.g. a check that `node_modules/<pkg>` matches
+the lock for the packages under remediation, so "upgraded" is verified rather than inferred.
+
+Owner: unassigned; proposed R07 with R19.

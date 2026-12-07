@@ -442,3 +442,28 @@ Two instrument notes. First, `gh run view --log-failed` returned a gateway error
 identified from the job summary instead. Second, while reordering the two new findings to keep the register
 numeric I verified the move by comparing normalised block multisets before/after — 68 blocks, identical,
 so the reorder lost nothing. Trusting a text move without that check is how findings quietly disappear.
+
+## Dependency remediation attempt (ARC-062 to ARC-065)
+
+Run, measured, and **fully reverted** — `package.json`, `package-lock.json` and `apps/mobile/package.json`
+are byte-identical to `main`, and `npm audit` is back to 11 advisories. Nothing was committed except this
+record.
+
+```sh
+npm audit --omit=dev            # 11: 1 critical, 3 high, 7 moderate, exit 1
+npm audit fix --omit=dev        # critical cleared; 9 left (0/3/6)
+# remove socket.io-client from apps/mobile/package.json:
+npm install --package-lock-only  # highs cleared; 6 moderates left
+# overrides: FALSE GREEN — audit said 0 while archiver@5.3.2 stayed installed
+rm package-lock.json && npm install --package-lock-only
+#   -> ERESOLVE: peer react@"^19.2.3" from react-native@0.86.2 vs mobile's react@19.2.0
+npm ci    # clean dir: 1,120 packages, works -> lock is installable but un-regenerable
+```
+
+Findings: ARC-064 (lock un-regenerable), ARC-065 (audit false green). The recommendation to R07 is in
+`dependency-remediation-attempt.md`, including the explicit instruction _not_ to use overrides to silence
+the gate.
+
+Method note: I trusted the first "0 advisories" result for one step before checking the installed version,
+and that single check is what caught the false green. Any future audit claim in this directory should be
+read alongside an installed-version check, not on its own.
