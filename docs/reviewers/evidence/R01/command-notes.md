@@ -420,3 +420,25 @@ connector-success-boundary,connector-registry-error}.test.ts           # 5 suite
 One instrument note: `npm test` failed with `jest: not found` because `node_modules` had been pruned
 again; `ELECTRON_SKIP_BINARY_DOWNLOAD=1 npm ci --no-audit --no-fund` restored it. Same pattern as the
 earlier prettier incident — the environment does not preserve installed dependencies between turns.
+
+## CI `Verify` failure and dependency reachability (ARC-062, ARC-063)
+
+`Verify (Node 22.x)` failed on PR #64, a documentation-only change. The failing step is
+`npm audit --omit=dev --audit-level=moderate` (`ci.yml:34`). Confirmed unrelated to the branch: with
+`package.json`/`package-lock.json` checked out from `origin/main` and no R01 changes present, the command
+still exits **1**. My diff touches zero manifests.
+
+```sh
+npm audit --omit=dev --audit-level=moderate; echo $?        # 1
+npm audit --omit=dev --json | python3 -c "..."              # 11: 1 critical, 3 high, 7 moderate
+npm ls cross-spawn --omit=dev --workspace apps/backend     # (empty)
+npm ls cross-spawn --omit=dev --workspace apps/desktop     # (empty)
+npm explain cross-spawn                                     # mobile -> react-native -> debugger-shell
+rg -n 'socket\.io-client' -g '!package*.json' .             # prose only: PRD.json, CHANGELOG.md, DECISIONS.md
+rg -rn 'EventSource|WebSocket' apps/mobile/src              # no realtime transport at all
+```
+
+Two instrument notes. First, `gh run view --log-failed` returned a gateway error, so the failing step was
+identified from the job summary instead. Second, while reordering the two new findings to keep the register
+numeric I verified the move by comparing normalised block multisets before/after — 68 blocks, identical,
+so the reorder lost nothing. Trusting a text move without that check is how findings quietly disappear.
