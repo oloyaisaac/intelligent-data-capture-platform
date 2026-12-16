@@ -79,6 +79,7 @@ Rules:
 - Migrations run as a pre-deploy step and must be backwards compatible with the previous release (two-step release for destructive changes).
 - Deployments are reversible: the previous image tag stays available.
 - Production deploys require a passing CI run and a green staging smoke test.
+- Before promotion, use `npm run deploy:production -- .env.compose` on the exact release commit. Its first step is the readiness preflight, which fails closed while any `MH-*` HIGH finding in `UNRESOLVED_ISSUES.md` is not explicitly `DONE` or the R01 P12 audit still records unexcepted HIGH findings; it does not invoke Docker on failure. Green CI alone is not production approval. Do not relabel a finding `DONE` without evidence. This checker does not implement exception approval: exceptions require a separate, explicit owner-approved release decision and must not be inferred from TODO/BLOCKED or a successful CI run.
 
 ## 4. Configuration and secrets
 
@@ -95,9 +96,18 @@ SQLite writers are not a supported topology.
 
 **Single-host PostgreSQL Compose path.** `docker-compose.yml` configures one API/worker container,
 PostgreSQL 16, a one-shot migration service, and a persistent filesystem document volume. The
-image includes Tesseract English data for the default local OCR provider. The cited CI built and
-smoke-tested this path; it is not a production deployment or evidence of OCR quality. It is intended
-for one instance, not horizontal scaling. Managed PostgreSQL, shared object storage/queue, backup
+image includes Tesseract English data for the default local OCR provider. Connector children run as
+UID/GID 10001, not as the API's `node` user; a root bootstrap uses `setpriv` to drop the server to
+`node` with only ambient `SETUID`/`SETGID`; Compose temporarily grants `SETPCAP` for this bootstrap,
+which is removed from the capability bounding set before API startup, and drops all other capabilities.
+The child loses those capabilities on its uid switch. The image mounts a separate `/connector-output`
+volume, and keeps `/data` mode 0700 and inaccessible to the connector UID (even if supplementary groups are inherited). A startup entrypoint reapplies this mode after mounting persistent storage and fails closed if the API user cannot enforce it. The Compose smoke test checks that CSV
+connectors can write only to that output volume and cannot create paths under `/data`. The cited CI
+built and smoke-tested this path; it is not a production deployment or evidence of OCR quality. The
+UID boundary reduces host-file and signal access but is not a complete sandbox: connector children
+still need network access and receive the records/config passed to them, so a compromised connector
+could exfiltrate that data. Egress filtering remains deployment-specific work. It is intended for one
+instance, not horizontal scaling. Managed PostgreSQL, shared object storage/queue, backup
 automation, image publishing, and provider-specific deployment remain future work.
 
 To try it, copy `.env.compose.example` to `.env.compose`, replace the example origins and all three
@@ -111,7 +121,7 @@ chmod 600 .env.compose
 # JWT_SECRET and ENCRYPTION_KEY.
 # The database password is interpolated into DATABASE_URL, so keep it URL-safe (hex is safe).
 docker compose --env-file .env.compose config --quiet
-docker compose --env-file .env.compose up --build --detach
+npm run deploy:production -- .env.compose # checks readiness before invoking Docker
 curl --fail http://127.0.0.1:4000/api/v1/health
 docker compose --env-file .env.compose logs --follow api
 ```

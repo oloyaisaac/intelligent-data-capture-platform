@@ -45,7 +45,13 @@ it('uses injected seed settings and refuses to run in production', async () => {
     }
     const production = spawnSync(process.execPath, [tsx, cli], {
       cwd,
-      env: { ...env, NODE_ENV: 'production', SEED_EMAIL: 'must-not-exist@example.com' },
+      env: {
+        ...env,
+        NODE_ENV: 'production',
+        CONNECTOR_PROCESS_UID: '10001',
+        CONNECTOR_PROCESS_GID: '10001',
+        SEED_EMAIL: 'must-not-exist@example.com',
+      },
       encoding: 'utf8',
     });
     expect(production.status).toBe(1);

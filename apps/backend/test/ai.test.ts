@@ -195,9 +195,16 @@ describe('cloud OCR cost reporting', () => {
       fetchImpl,
     });
     const result = await provider.ocr(
-      { buffer: Buffer.from('synthetic'), mimeType: 'image/png' },
+      {
+        buffer: Buffer.from('synthetic'),
+        mimeType: 'image/png',
+        idempotencyKey: 'idcp-extract-stable-job',
+      },
       { logger },
     );
+    expect((fetchImpl as jest.Mock).mock.calls[0]?.[1]?.headers).toMatchObject({
+      'Idempotency-Key': 'idcp-extract-stable-job',
+    });
     expect(fetchImpl).toHaveBeenCalledTimes(1);
     expect(result.costMicros).toBe(500);
     expect(result.text).toBe('invoice');

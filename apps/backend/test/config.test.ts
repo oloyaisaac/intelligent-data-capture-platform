@@ -39,6 +39,35 @@ describe('environment entry points', () => {
   const jwt = 'legacy-jwt-secret-0123456789abcdef';
   const encryption = 'dedicated-encryption-key-0123456789';
 
+  it('requires a distinct connector process identity in production', () => {
+    const base = {
+      NODE_ENV: 'production',
+      DB_DRIVER: 'postgres',
+      DATABASE_URL: 'postgresql://idcp:secret@localhost/idcp',
+      JWT_SECRET: 'production-jwt-secret-that-is-at-least-32-chars',
+      ENCRYPTION_KEY: 'distinct-production-encryption-key-32-chars',
+      APP_ORIGIN: 'https://app.example.test',
+      CORS_ORIGINS: 'https://app.example.test',
+    };
+    expect(() => loadConfig(base)).toThrow(/dedicated connector subprocess UID and GID/);
+    expect(() => loadConfig({ ...base, CONNECTOR_PROCESS_UID: '10001' })).toThrow(
+      /must be configured together/,
+    );
+    expect(
+      loadConfig({ ...base, CONNECTOR_PROCESS_UID: '10001', CONNECTOR_PROCESS_GID: '10001' }),
+    ).toMatchObject({ CONNECTOR_PROCESS_UID: 10001, CONNECTOR_PROCESS_GID: 10001 });
+    const currentUid = process.getuid?.();
+    if (currentUid !== undefined && currentUid > 0) {
+      expect(() =>
+        loadConfig({
+          ...base,
+          CONNECTOR_PROCESS_UID: String(currentUid),
+          CONNECTOR_PROCESS_GID: String(process.getgid?.() ?? 10001),
+        }),
+      ).toThrow(/must differ from the API process UID/);
+    }
+  });
+
   it('injects the npm version without adding CLI-only secrets to application config', () => {
     const config = loadConfig({
       npm_package_version: '1.2.3',

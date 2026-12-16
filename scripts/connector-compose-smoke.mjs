@@ -26,7 +26,7 @@ const connector = await request(
     type: 'csv',
     name: 'Compose CSV',
     config: {
-      directory: process.argv[2] ?? '/data/documents/connector-smoke',
+      directory: process.argv[2] ?? '/connector-output',
       filename: 'out.csv',
     },
   },
@@ -34,4 +34,20 @@ const connector = await request(
 );
 const health = await request(`/connectors/${connector.id}/test`, {}, account.accessToken);
 if (health.ok !== true) throw new Error('Packaged connector health check failed');
-console.log('Packaged connector validation and health check passed.');
+
+// The CSV child must not be able to create directories inside the API-owned document volume.
+// This assertion fails if Docker starts children with the API uid or mounts /data writable to them.
+const restricted = await request(
+  '/connectors',
+  {
+    type: 'csv',
+    name: 'Compose isolation probe',
+    config: { directory: '/data/documents/connector-isolation-probe', filename: 'probe.csv' },
+  },
+  account.accessToken,
+);
+const denied = await request(`/connectors/${restricted.id}/test`, {}, account.accessToken);
+if (denied.ok !== false) {
+  throw new Error('Connector child unexpectedly accessed the API-owned /data volume');
+}
+console.log('Packaged connector runs under its dedicated UID and cannot access /data.');

@@ -53,6 +53,8 @@ describe('account email delivery', () => {
       const productionMailer = createMailer(
         loadConfig({
           NODE_ENV: 'production',
+          CONNECTOR_PROCESS_UID: '10001',
+          CONNECTOR_PROCESS_GID: '10001',
           JWT_SECRET: 'x'.repeat(40),
           ENCRYPTION_KEY: 'y'.repeat(40),
           CORS_ORIGINS: 'https://app.example.com',
@@ -85,6 +87,8 @@ describe('account email delivery', () => {
     expect(() =>
       loadConfig({
         NODE_ENV: 'production',
+        CONNECTOR_PROCESS_UID: '10001',
+        CONNECTOR_PROCESS_GID: '10001',
         JWT_SECRET: 'x'.repeat(40),
         ENCRYPTION_KEY: 'y'.repeat(40),
         CORS_ORIGINS: 'https://app.example.com',
@@ -126,6 +130,8 @@ describe('account email delivery', () => {
       harness = await createHarness(
         {
           NODE_ENV: 'production',
+          CONNECTOR_PROCESS_UID: '10001',
+          CONNECTOR_PROCESS_GID: '10001',
           JWT_SECRET: 'x'.repeat(40),
           ENCRYPTION_KEY: 'y'.repeat(40),
           CORS_ORIGINS: 'https://app.example.com',

@@ -22,8 +22,12 @@ const optionalEmail = z.preprocess(
   (value) => (value === '' ? undefined : value),
   z.string().email().optional(),
 );
+const optionalUid = z.preprocess(
+  (value) => (value === '' ? undefined : value),
+  z.coerce.number().int().min(1).max(65_535).optional(),
+);
 
-const ConfigSchema = z.object({
+const ConfigShape = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: IntFromString(4000, 1, 65535),
   API_BASE_URL: z.string().url().default('http://localhost:4000/api/v1'),
@@ -34,6 +38,9 @@ const ConfigSchema = z.object({
   SQLITE_PATH: z.string().default('./local-storage/idcp.db'),
   DATABASE_URL: z.string().optional(),
   DATABASE_POOL_SIZE: IntFromString(10, 1, 100),
+  /** Dedicated unprivileged identity for connector subprocesses (required for production). */
+  CONNECTOR_PROCESS_UID: optionalUid,
+  CONNECTOR_PROCESS_GID: optionalUid,
 
   JWT_SECRET: z.string().min(16).default('local-development-secret-do-not-use-in-production'),
   /** MH-09: Separate secret for AES-256-GCM credential and MFA encryption at rest. */
@@ -99,6 +106,44 @@ const ConfigSchema = z.object({
   TRUST_PROXY: booleanish.default(true),
 });
 
+const ConfigSchema = ConfigShape.superRefine((config, context) => {
+  const hasUid = config.CONNECTOR_PROCESS_UID !== undefined;
+  const hasGid = config.CONNECTOR_PROCESS_GID !== undefined;
+  if (hasUid !== hasGid) {
+    context.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: [hasUid ? 'CONNECTOR_PROCESS_GID' : 'CONNECTOR_PROCESS_UID'],
+      message: 'Connector subprocess UID and GID must be configured together.',
+    });
+  }
+  if (config.NODE_ENV === 'production' && !hasUid) {
+    context.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['CONNECTOR_PROCESS_UID'],
+      message: 'Production requires a dedicated connector subprocess UID and GID.',
+    });
+  }
+  if (
+    config.NODE_ENV === 'production' &&
+    hasUid &&
+    typeof process.getuid === 'function' &&
+    config.CONNECTOR_PROCESS_UID === process.getuid()
+  ) {
+    context.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['CONNECTOR_PROCESS_UID'],
+      message: 'The connector subprocess UID must differ from the API process UID.',
+    });
+  }
+  if (config.NODE_ENV === 'production' && typeof process.getuid !== 'function') {
+    context.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['CONNECTOR_PROCESS_UID'],
+      message: 'Production connector privilege separation requires a POSIX runtime.',
+    });
+  }
+});
+
 // npm supplies this optional value when starting via its scripts; it is not an operator setting.
 export type Config = z.infer<typeof ConfigSchema> & { appVersion: string };
 
@@ -107,7 +152,7 @@ export type Config = z.infer<typeof ConfigSchema> & { appVersion: string };
  * offline migration CLI settings are intentionally not part of this schema. The API keys are
  * compared with `.env.example` in test/config.test.ts.
  */
-export const CONFIG_ENV_KEYS = Object.keys(ConfigSchema.shape) as Array<
+export const CONFIG_ENV_KEYS = Object.keys(ConfigShape.shape) as Array<
   keyof z.infer<typeof ConfigSchema>
 >;
 

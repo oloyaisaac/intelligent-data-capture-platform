@@ -20,6 +20,8 @@ export interface OcrResult {
 export interface OcrInput {
   buffer: Buffer;
   mimeType: string;
+  /** Stable across retries of the same logical document job; remote providers may deduplicate it. */
+  idempotencyKey?: string;
   /** Optional page hint, used by providers that need a filename. */
   ordinal?: number;
 }

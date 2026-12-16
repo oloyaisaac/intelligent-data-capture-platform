@@ -21,9 +21,27 @@ import type { JobsRepository, AuditRepository } from '../repositories/system-rep
 import type { ReviewsRepository } from '../repositories/review-repo';
 import type { OrganisationsRepository } from '../repositories/auth-repo';
 import type { DocumentRow } from '../repositories/types';
-import { buildStorageKey, extensionForMimeType, sniffMimeType, type Storage } from '../storage';
+import {
+  buildStorageKey,
+  extensionForMimeType,
+  sniffMimeType,
+  StorageKeyExistsError,
+  type Storage,
+} from '../storage';
 import type { AuthenticatedActor } from './auth-service';
 import type { RealtimeHub } from '../realtime/hub';
+
+/** Stable namespaced UUID so a retry after the storage write reuses the exact object key. */
+function documentIdForUploadKey(organisationId: string, idempotencyKey: string): string {
+  const bytes = createHash('sha256')
+    .update(JSON.stringify(['idcp-upload-v1', organisationId, idempotencyKey]))
+    .digest()
+    .subarray(0, 16);
+  bytes[6] = (bytes[6]! & 0x0f) | 0x50;
+  bytes[8] = (bytes[8]! & 0x3f) | 0x80;
+  const hex = bytes.toString('hex');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
 
 export function toDocumentSummary(row: DocumentRow): DocumentSummary {
   return {
@@ -134,16 +152,23 @@ export class DocumentService {
       );
     }
 
+    const sha256 = createHash('sha256').update(input.buffer).digest('hex');
     if (input.idempotencyKey) {
       const existing = await this.documents.findByIdempotencyKey(
         actor.organisationId,
         input.idempotencyKey,
       );
-      if (existing) return this.existingUpload(existing, this.jobs);
+      if (existing) {
+        if (existing.sha256 !== sha256) {
+          throw conflict('This upload idempotency key was already used for different content.');
+        }
+        return this.existingUpload(existing, this.jobs);
+      }
     }
 
-    const sha256 = createHash('sha256').update(input.buffer).digest('hex');
-    const documentId = crypto.randomUUID();
+    const documentId = input.idempotencyKey
+      ? documentIdForUploadKey(actor.organisationId, input.idempotencyKey)
+      : crypto.randomUUID();
     const storageKey = buildStorageKey({
       organisationId: actor.organisationId,
       kind: 'documents',
@@ -151,7 +176,11 @@ export class DocumentService {
       extension: extensionForMimeType(mimeType),
     });
 
-    await this.storage.put(storageKey, input.buffer, mimeType);
+    if (input.idempotencyKey) {
+      await this.putIdempotentUpload(storageKey, input.buffer, mimeType, sha256);
+    } else {
+      await this.storage.put(storageKey, input.buffer, mimeType);
+    }
 
     let callbackFinished = false;
     let result: { document: DocumentSummary; jobId: string; duplicate: boolean };
@@ -234,6 +263,41 @@ export class DocumentService {
     });
 
     return result;
+  }
+
+  /**
+   * When a process dies after an exclusive object write but before its DB transaction commits, the
+   * client retry has the same key and therefore the same object path. Accept the existing object
+   * only if its content hash matches; never overwrite bytes belonging to another request.
+   */
+  private async putIdempotentUpload(
+    storageKey: string,
+    buffer: Buffer,
+    mimeType: string,
+    expectedSha256: string,
+  ): Promise<void> {
+    try {
+      await this.storage.put(storageKey, buffer, mimeType);
+      return;
+    } catch (error) {
+      if (!(error instanceof StorageKeyExistsError)) throw error;
+    }
+
+    // A concurrent request may observe the exclusive file between create and write completion.
+    // Give that writer a short bounded window to finish before treating a mismatched hash as reuse.
+    for (let attempt = 0; attempt < 6; attempt += 1) {
+      try {
+        const existing = await this.storage.get(storageKey);
+        const actualSha256 = createHash('sha256').update(existing).digest('hex');
+        if (actualSha256 === expectedSha256) return;
+      } catch {
+        // Retry a disappearing/incomplete object, but never replace it from this code path.
+      }
+      if (attempt < 5) {
+        await new Promise<void>((resolve) => setTimeout(resolve, 25 * (attempt + 1)));
+      }
+    }
+    throw conflict('This upload idempotency key was already used for different content.');
   }
 
   private async existingUpload(

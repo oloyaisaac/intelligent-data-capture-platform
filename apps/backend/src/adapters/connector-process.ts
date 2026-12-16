@@ -1,8 +1,9 @@
 import { spawn } from 'node:child_process';
 
 /**
- * Bounded one-shot subprocess transport. This is fault containment infrastructure, NOT a sandbox:
- * the child has the same OS privileges as the parent and may access files or the network directly.
+ * Bounded one-shot subprocess transport. A dedicated uid/gid reduces filesystem and signal access
+ * when configured (required in production), but this is still not a full sandbox: network access and
+ * request data are available to the connector, and filesystem isolation depends on deployment mounts.
  * The standard first-party registry uses it; explicitly injected registries can still run in-process.
  */
 export class ConnectorProcess {
@@ -16,10 +17,20 @@ export class ConnectorProcess {
       timeoutMs: number;
       maxInputBytes: number;
       maxOutputBytes: number;
+      /** Optional dedicated OS identity; production Compose configures a separate connector user. */
+      uid?: number;
+      gid?: number;
     },
   ) {
     for (const value of Object.values(limits)) {
+      if (value === undefined) continue;
       if (!Number.isSafeInteger(value) || value < 1) throw new Error('Invalid process limit');
+    }
+    if ((limits.uid === undefined) !== (limits.gid === undefined)) {
+      throw new Error('Connector subprocess UID and GID must be configured together');
+    }
+    if (limits.uid !== undefined && process.platform === 'win32') {
+      throw new Error('Dedicated connector subprocess identities require POSIX');
     }
   }
 
@@ -46,6 +57,9 @@ export class ConnectorProcess {
         // signal the group without touching the API's group. This is not a security boundary.
         detached: process.platform !== 'win32',
         windowsHide: true,
+        ...(this.limits.uid !== undefined && this.limits.gid !== undefined
+          ? { uid: this.limits.uid, gid: this.limits.gid }
+          : {}),
       });
     } catch {
       throw new Error('Connector invocation failed');

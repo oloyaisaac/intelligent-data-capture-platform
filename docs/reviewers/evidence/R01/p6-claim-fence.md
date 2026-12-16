@@ -45,27 +45,34 @@ leaves the other three passing. That is the honest measure of which protection i
 - The fence is the only thing that rejects **two claims on the same attempt**. Without it, whichever
   process wrote last would win.
 
-Full suite after the change: **1085 passed, 42 skipped, 0 failed.**
+The original P6 implementation run had **1085 passed, 42 skipped, 0 failed**. After the additional retry-key, database-clock and periodic-heartbeat tests in this follow-up, the current full suite has **1096 passed, 42 skipped, 0 failed**.
 
 ## What this does **not** do — P6 stays unmet as a gate
 
 Stated plainly, because this is where an over-claim would be easy:
 
-- **External effects are still at-least-once.** The fence guards database writes. An OCR call already sent
-  to a cloud provider, or a file already written to storage, is not rolled back if the claim is recovered.
-  `worker-recovery.test.ts` asserts `ocr.calls === 2` for that scenario, deliberately.
-- **No distributed clock discipline.** `heartbeat_at` is written by the worker and compared to
-  `Date.now()` on the recovering host. Two hosts with skewed clocks can disagree about staleness. A shared
-  database clock (`current_timestamp`) would be the next step.
-- **Heartbeat frequency is per-claim, not periodic.** It is refreshed around the provider call, not on a
-  timer, so a job type added later that blocks elsewhere will look stale while alive. This is a design
-  constraint, not a bug, but it is a footgun.
+- **External effects are not generally exactly-once.** The worker now passes a stable key derived from
+  the durable job ID to remote OCR, and the OpenAI-compatible cloud adapter sends it as `Idempotency-Key`.
+  This can collapse retries only when the configured provider actually honors that header and retains
+  keys for the retry window. Other providers may ignore it; no local fence can undo a request already
+  accepted remotely. Storage deletion is idempotent. Uploads now derive the document/object ID from the
+  organisation-scoped client idempotency key and accept a pre-existing object only after its content hash
+  matches. A test simulates a process failure immediately after the object write and verifies the retry
+  creates one object and one document. Clients must reuse the same upload key. Exactly-once remote OCR
+  still depends on provider support; arbitrary cloud providers may ignore `Idempotency-Key`.
+- **Recovery and heartbeat now use the database clock.** Staleness checks use DB-specific UTC timestamp
+  expressions in SQLite and PostgreSQL, and heartbeat writes use the same clock. A separate app host's
+  clock skew therefore cannot make a fresh heartbeat stale (covered by a test that moves `Date.now()` a
+  full day forward). Database-server clock correctness remains an operational dependency.
+- **Heartbeat is periodic during OCR.** The worker records a heartbeat every 30 seconds while the
+  extraction pipeline is running, in addition to the initial heartbeat. A failed heartbeat is logged;
+  later DB mutations remain fenced. Other future long-running job phases must use the same wrapper.
 - **SQLite remains single-writer.** The fence is exercised on SQLite; the PostgreSQL concurrency tests run
   in CI but the same-attempt race is only proven there by the transaction tests, not by a two-process test.
 
-Therefore P6 is recorded as **partial, improved** — not satisfied. R02/R07 still own the external-effect
-half (idempotency keys for OCR calls, storage generation numbers), and that is where an exactly-once claim
-could actually be earned.
+Therefore P6 is recorded as **partial, improved** — not satisfied. Remote exactly-once still needs a
+provider-specific contract for idempotency retention and error replay, and storage-backed effects need
+generation/version semantics before they can be fenced across systems.
 
 ## Unresolved: one CI run failed at `Tests` and was not reproducible
 
