@@ -207,7 +207,16 @@ jobs:
             done
             exit 1
           fi
-          node scripts/connector-compose-smoke.mjs
+          if ! node scripts/connector-compose-smoke.mjs > /tmp/connector-smoke.log 2>&1; then
+            cat /tmp/connector-smoke.log
+            docker compose --env-file "$env_file" logs --no-color api | tee /tmp/connector-api.log
+            echo '::error::Packaged connector smoke failed; see bounded diagnostic lines below.'
+            tail -n 12 /tmp/connector-smoke.log /tmp/connector-api.log | while IFS= read -r line; do
+              echo "::error::${line//%/%25}"
+            done
+            exit 1
+          fi
+          cat /tmp/connector-smoke.log
           # Disposable CI stack only: stop the API before exercising the packaged offline tool.
           docker compose --env-file "$env_file" stop api
           docker compose --env-file "$env_file" run --rm --no-deps api node dist/export-inventory.js --list --confirm-offline
