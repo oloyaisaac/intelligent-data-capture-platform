@@ -52,6 +52,10 @@ export class CloudVisionProvider implements OcrProvider {
         headers: {
           'content-type': 'application/json',
           authorization: `Bearer ${this.options.apiKey}`,
+          // OpenAI-compatible providers that implement idempotency can collapse a retry of the same
+          // job into the original request. Providers that ignore this header remain at-least-once;
+          // do not claim stronger semantics than the remote API promises.
+          ...(input.idempotencyKey ? { 'Idempotency-Key': input.idempotencyKey } : {}),
         },
         signal: controller.signal,
         body: JSON.stringify({

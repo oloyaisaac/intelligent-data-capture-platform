@@ -199,11 +199,17 @@ export class JobsRepository {
    * Record liveness for a claim. Returns false when the fence is stale, which is the signal a
    * worker uses to notice it has been superseded.
    */
-  async heartbeat(id: string, fence: string, now: string = nowIso()): Promise<boolean> {
+  async heartbeat(id: string, fence: string): Promise<boolean> {
+    // Use the database clock, not the worker clock. A fast/slow host clock must not make a live
+    // claim appear stale or extend its lease indefinitely. Both expressions produce sortable ISO.
+    const databaseNow =
+      this.db.driver === 'postgres'
+        ? `to_char(CURRENT_TIMESTAMP AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`
+        : `strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`;
     const row = await this.db.one<{ id: string }>(
-      `UPDATE jobs SET heartbeat_at = ?
+      `UPDATE jobs SET heartbeat_at = ${databaseNow}
        WHERE id = ? AND status = 'running' AND claim_fence = ? RETURNING id`,
-      [now, id, fence],
+      [id, fence],
     );
     return row !== null;
   }

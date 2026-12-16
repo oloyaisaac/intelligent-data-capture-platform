@@ -14,6 +14,8 @@ import type { OcrProvider, OcrWord } from './providers/types';
 
 export interface PipelineInput {
   documentId: string;
+  /** Stable job identity used by providers to deduplicate retry requests when supported. */
+  idempotencyKey?: string;
   buffer: Buffer;
   mimeType: string;
   documentTypeHint?: DocumentType;
@@ -43,7 +45,11 @@ export async function runExtractionPipeline(
   const threshold = input.reviewThreshold ?? LIMITS.reviewConfidenceThreshold;
 
   const ocr = await deps.provider.ocr(
-    { buffer: input.buffer, mimeType: input.mimeType },
+    {
+      buffer: input.buffer,
+      mimeType: input.mimeType,
+      idempotencyKey: input.idempotencyKey,
+    },
     { logger: deps.logger },
   );
 

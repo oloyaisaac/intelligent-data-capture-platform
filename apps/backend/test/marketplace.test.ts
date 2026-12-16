@@ -224,6 +224,8 @@ describe('connector marketplace (MARKET-001)', () => {
     it('requires provisioned public trust in production and ignores the obsolete HMAC secret', () => {
       const production = {
         NODE_ENV: 'production',
+        CONNECTOR_PROCESS_UID: '10001',
+        CONNECTOR_PROCESS_GID: '10001',
         JWT_SECRET: 'x'.repeat(32),
         ENCRYPTION_KEY: 'y'.repeat(32),
         CORS_ORIGINS: 'https://app.example.com',

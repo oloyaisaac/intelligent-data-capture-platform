@@ -53,11 +53,20 @@ WORKDIR /app
 COPY --from=production-dependencies --chown=node:node /workspace/node_modules ./node_modules
 COPY --from=build --chown=node:node /workspace/apps/backend/dist ./dist
 COPY --chown=node:node legal/ ./legal/
+COPY --chown=root:root scripts/container-entrypoint.sh /usr/local/bin/idcp-entrypoint
+RUN chmod 0555 /usr/local/bin/idcp-entrypoint
 
-# SQLite (for standalone use) and filesystem documents both persist under this mount.
-RUN mkdir -p /data/documents \
-  && chown -R node:node /data
-VOLUME ["/data"]
+# Connector children use a distinct UID/GID and may write only to their dedicated output volume.
+# The API keeps /data; mode 0700 prevents the connector identity from reading documents or SQLite,
+# including when the child inherited the API's supplementary groups.
+RUN groupadd --system --gid 10001 idcp-connector \
+  && useradd --system --uid 10001 --gid 10001 --no-create-home --shell /usr/sbin/nologin idcp-connector \
+  && mkdir -p /data/documents /connector-output \
+  && chown -R node:node /data \
+  && chmod 0700 /data /data/documents \
+  && chown idcp-connector:idcp-connector /connector-output \
+  && chmod 0700 /connector-output
+VOLUME ["/data", "/connector-output"]
 
 USER node
 EXPOSE 4000
@@ -65,4 +74,5 @@ EXPOSE 4000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
   CMD node -e "fetch('http://127.0.0.1:' + process.env.PORT + '/api/v1/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
 
+ENTRYPOINT ["/usr/local/bin/idcp-entrypoint"]
 CMD ["node", "dist/server.js"]

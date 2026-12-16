@@ -37,7 +37,10 @@
     "test:legal": "node scripts/validate-legal.mjs",
     "test:postgres": "node scripts/test-postgres.mjs",
     "test:e2e": "playwright test",
-    "review:r01": "node docs/reviewers/evidence/R01/validate-register.mjs"
+    "review:r01": "node docs/reviewers/evidence/R01/validate-register.mjs",
+    "production:readiness": "node scripts/check-production-readiness.mjs",
+    "deploy:production": "node scripts/deploy-compose-production.mjs",
+    "test:production-readiness": "node --test scripts/check-production-readiness.test.mjs scripts/deploy-compose-production.test.mjs"
   },
   "devDependencies": {
     "@playwright/test": "^1.65.1",

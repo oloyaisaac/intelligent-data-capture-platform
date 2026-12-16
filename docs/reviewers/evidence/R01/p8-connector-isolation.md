@@ -1,73 +1,42 @@
-# P8 — connector isolation: measured, not asserted
+# P8 — connector process privilege separation and residual risks
 
-P8 asks whether connector execution is isolated. The production code already answers this honestly in
-`apps/backend/src/adapters/connector-process.ts:4-6`:
+P8 asks whether connector execution is isolated. A Node subprocess alone is not an OS boundary: with the
+same uid, a child can read/write files accessible to the API and signal its supervisor. The earlier
+adversarial probe established that the original same-uid configuration inherited zero environment
+variables, but could read source files, write `/tmp`, attempt network connections, and SIGTERM its victim.
 
-> "Bounded one-shot subprocess transport. This is fault containment infrastructure, NOT a sandbox: the
-> child has the same OS privileges as the parent and may access files or the network directly."
+## Implemented hardening
 
-What was missing was measurement. `apps/backend/test/connector-isolation-inventory.test.ts` now runs an
-adversarial child (`test/fixtures/connector-p8-probe.js`) that reports what it can actually reach. Every
-test **passes by asserting the exposure**, because an inventory that lists only the controls is not an
-inventory.
+Production startup now requires `CONNECTOR_PROCESS_UID` and `CONNECTOR_PROCESS_GID`; the backend refuses
+to start in production without both. The Compose image provisions a dedicated `idcp-connector` identity
+(uid/gid 10001), and `ConnectorProcess` spawns each child under that identity. Compose grants the API only
+`SETUID`/`SETGID` to make the identity switch, while retaining `cap_drop: ALL` for other capabilities and
+`no-new-privileges`. The child is exec'd as the unprivileged identity and does not retain the API identity.
 
-## What the child can do (measured, PID-level facts)
+The Compose image keeps API data under `/data` mode 0700, owned by the API user, and mounts a separate
+`/connector-output` volume owned by the connector user. The container entrypoint reapplies mode 0700
+after mounts are attached, so an older persistent volume with permissive metadata fails closed instead
+of weakening the child boundary. The CSV connector smoke test now writes to that
+output mount and probes that it cannot create paths under `/data`. This checks the deployment behavior,
+not just the spawn options. `npm run test:production-readiness` and the container smoke test remain distinct
+checks; CI's container job must pass before relying on the UID boundary.
 
-| Property                  | Measured                                                                                             | Consequence                                                                           |
-| ------------------------- | ---------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| Environment               | **0 variables** inherited (`env: {}` works)                                                          | A leaked `JWT_SECRET`, `DATABASE_URL` or provider key is not visible to the connector |
-| OS privilege              | uid `1001` = parent uid `1001` (`sameUidAsParent: true`)                                             | Same privilege as the API process; no privilege boundary                              |
-| Read host files           | **yes** — read `connector-process.ts` (4233 bytes)                                                   | Any file the API can read, including a SQLite database and its own source             |
-| List directories          | **yes**                                                                                              | Full source-tree enumeration                                                          |
-| Write outside its own dir | **yes** — wrote and removed a file in `/tmp`                                                         | Can overwrite or remove host files the API user can write                             |
-| Outbound network          | **yes** — `net.connect` succeeded in attempting a connection                                         | Can exfiltrate, phone home, or reach internal services                                |
-| Working directory         | **the parent's cwd** (`/home/user/intelligent-data-capture-platform`)                                | Not confined to a scratch root                                                        |
-| Signal the host           | **yes** — already proven by `connector-process-security.test.ts` (the victim host dies with SIGTERM) | A malicious connector can terminate the process that supervises it                    |
+Standalone production container operators must provision the same dedicated user/UID and GID, grant the
+API process only the capabilities needed for the UID switch, keep sensitive mounts inaccessible to the
+connector identity, and provide a separate connector output mount. If that cannot be enforced, production
+startup rejects the missing UID/GID configuration rather than silently using the API identity.
 
-So the honest statement of what the subprocess buys is **fault containment and resource bounding**, not
-isolation:
+## What this does not solve
 
-- a crash, hang, malformed output or output flood ends that child and not the API
-- concurrency, input size, output size and wall-clock time are bounded
-- the connector's `logger` is a no-op, so connector-controlled diagnostics cannot reach the host log
-- nothing in the parent's environment is reachable
+This is **privilege separation, not a complete sandbox**. Connector children still receive the request
+records and connector config over the protocol, and must retain network access to their destination APIs.
+A compromised connector can therefore exfiltrate data that was passed to it or abuse outbound network
+reachability. This implementation does not provide per-connector network egress allowlists, seccomp, or a
+network namespace. Those controls require an egress proxy / sandbox runtime or a separate connector service
+with a designed network policy; they must not be claimed from the UID change.
 
-None of those are confidentiality or integrity controls. A connector that is malicious rather than merely
-buggy has the same powers as the API process.
-
-## Why this matters for the gate
-
-The connector surface is the only place in the product where third-party-authored code runs. The
-architecture's current answer is a trust statement, not an enforcement mechanism: first-party connectors
-plus a code-review gate. If a marketplace connector ever executes in this process tree, P8 fails outright,
-because the isolation being relied on does not exist.
-
-That makes P8 **unmet**, and the remaining work is infrastructure, not code in this repository:
-
-1. Run connectors as a distinct OS user (`uid`) so file reads and writes are mediated by the filesystem.
-2. Restrict network egress per child — a network namespace, or an allowlist proxy.
-3. Drop capabilities and apply a seccomp profile so `kill()` on the host is not available.
-4. Mount only a scratch directory, so "read the database file" stops being possible.
-
-Each of those is a deployment concern (container manifests, systemd units, or a sandbox runtime). R15 and
-R07 own that; writing a `seccomp` profile into this repository without a deployment to apply it would be
-evidence theatre, which is why it is not done here.
-
-## What was verified about the transport itself
-
-Independent of the exposure above, these properties do hold and are tested:
-
-- `env: {}` genuinely empties the environment (asserted at `count === 0`, so a future Node default that
-  repopulates it will fail the test rather than silently weaken the boundary).
-- The child is spawned `detached` on POSIX with `stdio: ['pipe','pipe','ignore']`, so its stdout flood
-  cannot corrupt the protocol and its stderr cannot reach the API log.
-- A hung child is killed after `timeoutMs` and its concurrency slot is released only when the OS reports
-  the process closed — the slot is not freed on the JS-level rejection, which is the correct choice
-  because a killed process may still be shutting down.
-
-## Residual risk, stated plainly
-
-If a connector is buggy **and** hostile, it can read the database, read the environment of any file on
-disk, and kill the API. The only control preventing that today is that connectors are first-party and
-reviewed. That is a supply-chain control, not an architectural one, and P8 should not be recorded as
-satisfied on the strength of it.
+The test `connector-process-security.test.ts` intentionally demonstrates the old same-uid attack shape
+using a test transport without a configured UID. It remains valid evidence that same-uid mode is unsafe;
+production Compose is configured to use the separated identity. The CI Compose smoke test is the evidence
+for the deployed path. No claim is made that local Jest's same-user subprocess probe validates Linux
+container privilege separation.

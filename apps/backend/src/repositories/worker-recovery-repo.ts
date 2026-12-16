@@ -44,7 +44,12 @@ export class WorkerRecoveryRepository {
   async requeueWithAudit(input: RecoveryInput): Promise<boolean> {
     validateInput(input);
     const staleAfterMs = input.staleAfterMs ?? DEFAULT_CLAIM_STALE_MS;
-    const staleBefore = new Date(Date.now() - staleAfterMs).toISOString();
+    // Compare against the database's own wall clock. App-host clock skew otherwise causes healthy
+    // claims to be stolen (fast app clock) or stranded (slow app clock) across replicas.
+    const staleHeartbeat =
+      this.db.driver === 'postgres'
+        ? `to_char((CURRENT_TIMESTAMP - (? * INTERVAL '1 millisecond')) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`
+        : `strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-' || (? / 1000.0) || ' seconds')`;
     return this.db.transaction(async (tx) => {
       const now = nowIso();
       const row = await tx.one<{ organisation_id: string; type: string }>(
@@ -53,9 +58,9 @@ export class WorkerRecoveryRepository {
         `UPDATE jobs SET status = 'queued', run_after = ?, last_error = ?,
            claim_owner = NULL, claim_fence = NULL, heartbeat_at = NULL
          WHERE id = ? AND status = 'running' AND attempts = ?
-           AND (heartbeat_at IS NULL OR heartbeat_at <= ?)
+           AND (heartbeat_at IS NULL OR heartbeat_at <= ${staleHeartbeat})
          RETURNING organisation_id, type`,
-        [now, WORKER_REQUEUED, input.id, input.attempt, staleBefore],
+        [now, WORKER_REQUEUED, input.id, input.attempt, staleAfterMs],
       );
       if (!row) return false;
       await tx.execute(

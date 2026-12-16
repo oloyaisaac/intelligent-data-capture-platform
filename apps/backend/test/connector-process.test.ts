@@ -7,6 +7,18 @@ const fixture = resolve(__dirname, 'fixtures/connector-process-child.js');
 const runner = resolve(__dirname, '../src/adapters/connector-runner.ts');
 const limits = { maxConcurrent: 1, timeoutMs: 3000, maxInputBytes: 2048, maxOutputBytes: 2048 };
 
+it('supports an explicitly configured POSIX child identity', async () => {
+  if (typeof process.getuid !== 'function' || typeof process.getgid !== 'function') return;
+  const transport = new ConnectorProcess(process.execPath, [fixture], {
+    ...limits,
+    uid: process.getuid(),
+    gid: process.getgid(),
+  });
+  await expect(transport.invoke({ value: 'identity-configured' })).resolves.toBe(
+    'identity-configured',
+  );
+});
+
 it('round-trips bounded data without inheriting the parent environment', async () => {
   const previous = process.env.IDCP_TEST_INHERITED_SECRET;
   process.env.IDCP_TEST_INHERITED_SECRET = 'synthetic-parent-secret';

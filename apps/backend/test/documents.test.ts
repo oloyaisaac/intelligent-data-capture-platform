@@ -92,6 +92,60 @@ describe('documents: upload, validation and extraction', () => {
     expect([400, 415]).toContain(response.statusCode);
   });
 
+  it('reuses the same storage object when retry follows a crash after object write', async () => {
+    const account = await registerAccount(harness);
+    const content = fakePng('retry-after-object-write');
+    const storageBefore = harness.storage.size();
+    const put = harness.storage.put.bind(harness.storage);
+    let interrupted = false;
+    const write = jest
+      .spyOn(harness.storage, 'put')
+      .mockImplementation(async (key: string, bytes: Buffer) => {
+        await put(key, bytes);
+        if (!interrupted) {
+          interrupted = true;
+          throw new Error('synthetic crash after durable object write');
+        }
+      });
+    try {
+      const failed = await uploadDocument(harness, account, {
+        content,
+        idempotencyKey: 'crash-after-storage-write',
+      });
+      expect(failed.statusCode).toBe(500);
+      expect(harness.storage.size()).toBe(storageBefore + content.length);
+
+      const retried = await uploadDocument(harness, account, {
+        content,
+        idempotencyKey: 'crash-after-storage-write',
+      });
+      expect(retried.statusCode).toBe(201);
+      expect(harness.storage.size()).toBe(storageBefore + content.length);
+      expect(
+        await harness.db.one<{ count: number }>(
+          'SELECT COUNT(*) AS count FROM documents WHERE organisation_id = ? AND idempotency_key = ?',
+          [account.organisationId, 'crash-after-storage-write'],
+        ),
+      ).toEqual({ count: 1 });
+    } finally {
+      write.mockRestore();
+    }
+  });
+
+  it('rejects reuse of an upload idempotency key with different bytes', async () => {
+    const account = await registerAccount(harness);
+    const key = 'upload-key-content-bound';
+    expect(
+      (await uploadDocument(harness, account, { content: fakePng('first'), idempotencyKey: key }))
+        .statusCode,
+    ).toBe(201);
+    const changed = await uploadDocument(harness, account, {
+      content: fakePng('different'),
+      idempotencyKey: key,
+    });
+    expect(changed.statusCode).toBe(409);
+  });
+
   it('rejects an upload larger than the limit', async () => {
     const account = await registerAccount(harness);
     const big = Buffer.concat([fakePng(), Buffer.alloc(6 * 1024 * 1024, 1)]);

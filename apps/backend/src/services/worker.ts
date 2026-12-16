@@ -100,8 +100,29 @@ export class Worker {
    * Record liveness for a claim. Recovery refuses to requeue a job whose heartbeat is recent, which
    * is what stops a reclaim from stealing work from a slow but healthy worker.
    */
-  private async heartbeat(claim: ClaimRef): Promise<void> {
-    await this.jobs.heartbeat(claim.jobId, claim.fence);
+  private async heartbeat(claim: ClaimRef): Promise<boolean> {
+    return this.jobs.heartbeat(claim.jobId, claim.fence);
+  }
+
+  /** Keep long provider calls alive without tying claim expiry to application-host clock skew. */
+  private async withClaimHeartbeat<T>(claim: ClaimRef, run: () => Promise<T>): Promise<T> {
+    const heartbeat = setInterval(() => {
+      void this.heartbeat(claim).then(
+        (current) => {
+          if (!current)
+            this.logger.warn('worker claim was superseded while work was running', {
+              jobId: claim.jobId,
+            });
+        },
+        () => this.logger.warn('worker heartbeat could not be recorded', { jobId: claim.jobId }),
+      );
+    }, 30_000);
+    heartbeat.unref();
+    try {
+      return await run();
+    } finally {
+      clearInterval(heartbeat);
+    }
   }
 
   /**
@@ -352,17 +373,25 @@ export class Worker {
 
     // Keep the claim's heartbeat fresh while the provider runs: a slow-but-alive worker must not
     // look abandoned to an operator.
-    await this.heartbeat(claim);
-    const result = await runExtractionPipeline(
-      {
-        documentId,
-        buffer,
-        mimeType: document.mime_type,
-        documentTypeHint: hint,
-        reviewThreshold: this.config.AI_REVIEW_CONFIDENCE_THRESHOLD,
-        expectedFields,
-      },
-      { provider: this.provider, logger: this.logger },
+    if (!(await this.heartbeat(claim))) {
+      this.logger.warn('skipping OCR for a superseded claim', { jobId: job.id });
+      return;
+    }
+    const result = await this.withClaimHeartbeat(claim, () =>
+      runExtractionPipeline(
+        {
+          documentId,
+          // job.id is stable across claim attempts, unlike the per-claim fence. Remote providers
+          // that honor Idempotency-Key can therefore avoid duplicate work/charges after a crash.
+          idempotencyKey: `idcp-extract-${job.id}`,
+          buffer,
+          mimeType: document.mime_type,
+          documentTypeHint: hint,
+          reviewThreshold: this.config.AI_REVIEW_CONFIDENCE_THRESHOLD,
+          expectedFields,
+        },
+        { provider: this.provider, logger: this.logger },
+      ),
     );
 
     const needsReview = requiresReview(result.udm, this.config.AI_REVIEW_CONFIDENCE_THRESHOLD);

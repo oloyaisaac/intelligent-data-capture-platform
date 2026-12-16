@@ -29,6 +29,8 @@ x-backend-environment: &backend-environment
   TRUST_PROXY: ${TRUST_PROXY:-true}
   WORKER_ENABLED: ${WORKER_ENABLED:-true}
   MAINTENANCE_ENABLED: ${MAINTENANCE_ENABLED:-true}
+  CONNECTOR_PROCESS_UID: '10001'
+  CONNECTOR_PROCESS_GID: '10001'
 
 services:
   db:
@@ -71,6 +73,11 @@ services:
       - /tmp:rw,noexec,nosuid,size=1g,mode=1777
     cap_drop:
       - ALL
+    # Needed only so the API can spawn its connector child under the dedicated unprivileged UID.
+    # The child loses these capabilities when it changes to UID 10001.
+    cap_add:
+      - SETUID
+      - SETGID
     security_opt:
       - no-new-privileges:true
     pids_limit: 256
@@ -79,6 +86,7 @@ services:
       - '${API_HOST_BIND:-127.0.0.1}:${API_PORT:-4000}:4000'
     volumes:
       - document-data:/data
+      - connector-output:/connector-output
     depends_on:
       db:
         condition: service_healthy
@@ -88,3 +96,4 @@ services:
 volumes:
   postgres-data:
   document-data:
+  connector-output:

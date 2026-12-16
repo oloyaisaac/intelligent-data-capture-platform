@@ -145,7 +145,8 @@ export function buildServices(options: BuildServicesOptions): Services {
   const encryptionSecret = options.encryptionKey ?? config.ENCRYPTION_KEY;
   const secretBox = createSecretBox(encryptionSecret, config.JWT_SECRET);
 
-  // A one-shot child limits host impact of ordinary exits/hangs; this is not an OS sandbox.
+  // The production identity drops connector children to a separate uid/gid; local/test defaults
+  // retain the current identity when no dedicated user has been provisioned. This is not a full sandbox.
   // The TypeScript entry is used by tsx in development/tests; the packaged build ships the JS entry.
   const sourceEntry = __filename.endsWith('.ts');
   const runner = sourceEntry
@@ -165,6 +166,8 @@ export function buildServices(options: BuildServicesOptions): Services {
           timeoutMs: 60_000,
           maxInputBytes: 2 * 1024 * 1024,
           maxOutputBytes: 2 * 1024 * 1024,
+          uid: config.CONNECTOR_PROCESS_UID,
+          gid: config.CONNECTOR_PROCESS_GID,
         },
       ),
     );

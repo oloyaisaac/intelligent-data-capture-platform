@@ -66,7 +66,7 @@
 | MH-35 | Edge detection non-functional                          | BLOCKED  | No device/worklets.                                                                                                     |
 | MH-36 | Onboarding presumes unbuildable mobile pairing         | TODO     | MC-05 prerequisite.                                                                                                     |
 | MH-37 | No billing                                             | BLOCKED  | Needs decision.                                                                                                         |
-| MH-38 | `AttemptLimiter` map unbounded                         | TODO     | BE-003.                                                                                                                 |
+| MH-38 | `AttemptLimiter` map unbounded                         | DONE     | `tokens.ts:99-157` caps/sweeps; `security.test.ts:184-206` verifies overflow fails closed.                              |
 | MH-39 | Marketplace signing key has public default             | TODO     | CONX-003.                                                                                                               |
 
 ---

@@ -62,6 +62,8 @@ describe('configuration (BACK-001)', () => {
     expect(() =>
       loadConfig({
         NODE_ENV: 'production',
+        CONNECTOR_PROCESS_UID: '10001',
+        CONNECTOR_PROCESS_GID: '10001',
         JWT_SECRET: 'local-development-secret-do-not-use-in-production',
       }),
     ).toThrow(/JWT_SECRET/);
@@ -69,6 +71,8 @@ describe('configuration (BACK-001)', () => {
     expect(() =>
       loadConfig({
         NODE_ENV: 'production',
+        CONNECTOR_PROCESS_UID: '10001',
+        CONNECTOR_PROCESS_GID: '10001',
         JWT_SECRET: 'x'.repeat(20),
         CORS_ORIGINS: 'https://app.example.com',
       }),
@@ -77,6 +81,8 @@ describe('configuration (BACK-001)', () => {
     expect(() =>
       loadConfig({
         NODE_ENV: 'production',
+        CONNECTOR_PROCESS_UID: '10001',
+        CONNECTOR_PROCESS_GID: '10001',
         JWT_SECRET: 'x'.repeat(40),
         ENCRYPTION_KEY: 'y'.repeat(40),
       }),
@@ -85,6 +91,8 @@ describe('configuration (BACK-001)', () => {
     expect(() =>
       loadConfig({
         NODE_ENV: 'production',
+        CONNECTOR_PROCESS_UID: '10001',
+        CONNECTOR_PROCESS_GID: '10001',
         JWT_SECRET: 'x'.repeat(40),
         CORS_ORIGINS: 'https://app.example.com',
       }),
@@ -93,6 +101,8 @@ describe('configuration (BACK-001)', () => {
     expect(() =>
       loadConfig({
         NODE_ENV: 'production',
+        CONNECTOR_PROCESS_UID: '10001',
+        CONNECTOR_PROCESS_GID: '10001',
         JWT_SECRET: 'x'.repeat(40),
         ENCRYPTION_KEY: 'x'.repeat(40),
         CORS_ORIGINS: 'https://app.example.com',
@@ -101,6 +111,8 @@ describe('configuration (BACK-001)', () => {
 
     const ok = loadConfig({
       NODE_ENV: 'production',
+      CONNECTOR_PROCESS_UID: '10001',
+      CONNECTOR_PROCESS_GID: '10001',
       JWT_SECRET: 'x'.repeat(40),
       ENCRYPTION_KEY: 'y'.repeat(40),
       CORS_ORIGINS: 'https://app.example.com',
