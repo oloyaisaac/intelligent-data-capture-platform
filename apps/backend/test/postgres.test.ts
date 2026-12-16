@@ -402,6 +402,7 @@ postgresDescribe('PostgreSQL production-driver smoke test (MC-04)', () => {
       incidentReference: 'INC-42',
     };
     const failing = {
+      driver: harness.db.driver,
       transaction: <T>(run: (db: Database) => Promise<T>) =>
         harness.db.transaction((tx) =>
           run({

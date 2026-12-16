@@ -30,6 +30,7 @@ it('rolls back recovery if its audit write fails, and audits exactly one competi
       incidentReference: 'INC-42',
     };
     const failing = {
+      driver: harness.db.driver,
       transaction: <T>(run: (db: Database) => Promise<T>) =>
         harness.db.transaction((tx) =>
           run({

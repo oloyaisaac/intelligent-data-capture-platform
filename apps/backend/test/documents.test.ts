@@ -121,12 +121,11 @@ describe('documents: upload, validation and extraction', () => {
       });
       expect(retried.statusCode).toBe(201);
       expect(harness.storage.size()).toBe(storageBefore + content.length);
-      expect(
-        await harness.db.one<{ count: number }>(
-          'SELECT COUNT(*) AS count FROM documents WHERE organisation_id = ? AND idempotency_key = ?',
-          [account.organisationId, 'crash-after-storage-write'],
-        ),
-      ).toEqual({ count: 1 });
+      const documents = await harness.db.one<{ count: number | string }>(
+        'SELECT COUNT(*) AS count FROM documents WHERE organisation_id = ? AND idempotency_key = ?',
+        [account.organisationId, 'crash-after-storage-write'],
+      );
+      expect(Number(documents?.count)).toBe(1);
     } finally {
       write.mockRestore();
     }
