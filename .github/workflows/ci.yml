@@ -189,9 +189,9 @@ jobs:
           }
           trap cleanup EXIT
           if ! docker compose --env-file "$env_file" up --build --detach 2>&1 | tee /tmp/compose-build.log; then
-            docker compose --env-file "$env_file" logs --no-color || true
-            # Keep the end of the build output visible as annotations when the job fails.
-            tail -n 12 /tmp/compose-build.log | while IFS= read -r line; do
+            docker compose --env-file "$env_file" logs --no-color > /tmp/compose-services.log 2>&1 || true
+            echo '::error::Compose startup failed; bounded build/service diagnostics follow.'
+            tail -n 12 /tmp/compose-build.log /tmp/compose-services.log | while IFS= read -r line; do
               echo "::error::${line//%/%25}"
             done
             exit 1

@@ -73,11 +73,13 @@ services:
       - /tmp:rw,noexec,nosuid,size=1g,mode=1777
     cap_drop:
       - ALL
-    # Needed only so the API can spawn its connector child under the dedicated unprivileged UID.
-    # The child loses these capabilities when it changes to UID 10001.
+    # The root bootstrap needs SETPCAP to preserve only SETUID/SETGID across its drop to `node`;
+    # it removes SETPCAP from the bounding set before starting the API. The child loses these caps
+    # when it changes to UID 10001.
     cap_add:
       - SETUID
       - SETGID
+      - SETPCAP
     security_opt:
       - no-new-privileges:true
     pids_limit: 256
