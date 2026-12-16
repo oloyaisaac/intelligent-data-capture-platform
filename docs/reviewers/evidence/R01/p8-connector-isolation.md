@@ -9,9 +9,10 @@ variables, but could read source files, write `/tmp`, attempt network connection
 
 Production startup now requires `CONNECTOR_PROCESS_UID` and `CONNECTOR_PROCESS_GID`; the backend refuses
 to start in production without both. The Compose image provisions a dedicated `idcp-connector` identity
-(uid/gid 10001), and `ConnectorProcess` spawns each child under that identity. Compose grants the API only
-`SETUID`/`SETGID` to make the identity switch, while retaining `cap_drop: ALL` for other capabilities and
-`no-new-privileges`. The child is exec'd as the unprivileged identity and does not retain the API identity.
+(uid/gid 10001), and `ConnectorProcess` spawns each child under that identity. A small root bootstrap uses
+`setpriv` to drop the API server to `node` while carrying only ambient SETUID/SETGID; Compose grants those
+capabilities and drops all others. `no-new-privileges` remains enabled. The server runs as `node`, and the
+child is exec'd as the separate unprivileged identity without the API identity.
 
 The Compose image keeps API data under `/data` mode 0700, owned by the API user, and mounts a separate
 `/connector-output` volume owned by the connector user. The container entrypoint reapplies mode 0700
