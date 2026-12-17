@@ -98,7 +98,12 @@ jobs:
       - name: Install workspace dependencies
         run: npm ci
       - name: Compile Android debug app
-        run: npm run android:debug --workspace=@idcp/mobile
+        run: |
+          if ! npm run android:debug --workspace=@idcp/mobile > /tmp/android-build.log 2>&1; then
+            tail -n 100 /tmp/android-build.log | while IFS= read -r line; do echo "::error::${line//%/%25}"; done
+            exit 1
+          fi
+          tail -n 20 /tmp/android-build.log
 
   mobile-ios:
     name: iOS simulator build (React Native)
@@ -112,9 +117,19 @@ jobs:
       - name: Install workspace dependencies
         run: npm ci
       - name: Install CocoaPods dependencies
-        run: pod install --verbose --project-directory=apps/mobile/ios
+        run: |
+          if ! pod install --verbose --project-directory=apps/mobile/ios > /tmp/pod-install.log 2>&1; then
+            tail -n 100 /tmp/pod-install.log | while IFS= read -r line; do echo "::error::${line//%/%25}"; done
+            exit 1
+          fi
+          tail -n 20 /tmp/pod-install.log
       - name: Compile iOS simulator app
-        run: npm run ios:simulator --workspace=@idcp/mobile
+        run: |
+          if ! npm run ios:simulator --workspace=@idcp/mobile > /tmp/ios-build.log 2>&1; then
+            tail -n 100 /tmp/ios-build.log | while IFS= read -r line; do echo "::error::${line//%/%25}"; done
+            exit 1
+          fi
+          tail -n 20 /tmp/ios-build.log
 
   desktop-packages:
     name: Desktop package (${{ matrix.platform }})
@@ -145,7 +160,12 @@ jobs:
         run: npm ci
       - name: Build unsigned desktop package
         shell: bash
-        run: npm run ${{ matrix.script }} --workspace=@idcp/desktop
+        run: |
+          if ! npm run ${{ matrix.script }} --workspace=@idcp/desktop > /tmp/desktop-package.log 2>&1; then
+            tail -n 100 /tmp/desktop-package.log | while IFS= read -r line; do echo "::error::${line//%/%25}"; done
+            exit 1
+          fi
+          tail -n 20 /tmp/desktop-package.log
       - uses: actions/upload-artifact@v4
         with:
           name: idcp-desktop-${{ matrix.platform }}-unsigned
