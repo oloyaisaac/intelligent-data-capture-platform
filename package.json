@@ -43,6 +43,7 @@
     "test:production-readiness": "node --test scripts/check-production-readiness.test.mjs scripts/deploy-compose-production.test.mjs"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
     "@playwright/test": "^1.65.1",
     "@types/jest": "^29.5.14",
     "@types/node": "^22.10.2",

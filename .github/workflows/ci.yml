@@ -94,7 +94,7 @@ jobs:
           sdkmanager="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager | sort -V | tail -n 1)"
           test -x "$sdkmanager"
           yes | "$sdkmanager" --licenses >/dev/null
-          "$sdkmanager" "platforms;android-36" "build-tools;36.0.0" "ndk;27.1.12297006"
+          "$sdkmanager" "platforms;android-36" "build-tools;36.0.0" "ndk;27.1.12297006" "emulator" "platform-tools" "system-images;android-35;google_apis;x86_64"
       - name: Install workspace dependencies
         run: npm ci
       - name: Compile Android debug app
@@ -105,11 +105,42 @@ jobs:
             exit 1
           fi
           tail -n 20 /tmp/android-build.log
+      - name: Install and launch on Android emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: default
+          arch: x86_64
+          profile: Pixel_2
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-audio -no-boot-anim
+          disable-animations: true
+          script: echo 'Android emulator is ready'
+      - name: Install and launch IDCP on Android emulator
+        run: |
+          if ! adb install -r apps/mobile/android/app/build/outputs/apk/debug/app-debug.apk; then
+            echo '::error::Android emulator could not install the debug APK.'
+            exit 1
+          fi
+          if ! adb shell am start -W -n com.idcpmobile/.MainActivity; then
+            echo '::error::Android emulator could not start the app activity.'
+            adb logcat -d -t 120 | tail -n 40 | sed 's/%/%25/g' | while IFS= read -r line; do echo "::error::$line"; done
+            exit 1
+          fi
+          sleep 3
+          if ! adb shell pidof com.idcpmobile; then
+            echo '::error::IDCP process exited immediately after launch.'
+            adb logcat -d -t 120 | tail -n 40 | sed 's/%/%25/g' | while IFS= read -r line; do echo "::error::$line"; done
+            exit 1
+          fi
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
           name: android-debug-build-log
-          path: /tmp/android-build.log
+          path: |
+            /tmp/android-build.log
+            /tmp/android-emulator.log
+            /tmp/android-emulator-runtime.log
+            /tmp/android-emulator-smoke.log
           if-no-files-found: ignore
 
   mobile-ios:
@@ -141,6 +172,14 @@ jobs:
             exit 1
           fi
           tail -n 20 /tmp/ios-build.log
+      - name: Install and launch on iOS Simulator
+        run: |
+          device_id="$(xcrun simctl list devices available | awk -F'[()]' '/iPhone/ { print $2; exit }')"
+          test -n "$device_id"
+          xcrun simctl boot "$device_id" || true
+          xcrun simctl bootstatus "$device_id" -b
+          xcrun simctl install "$device_id" /tmp/idcp-ios-derived-data/Build/Products/Debug-iphonesimulator/IDCPMobile.app
+          xcrun simctl launch "$device_id" org.reactjs.native.example.IDCPMobile
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
@@ -309,27 +348,66 @@ jobs:
             docker compose --env-file "$env_file" down --volumes --remove-orphans
           }
           trap cleanup EXIT
-          if ! docker compose --env-file "$env_file" build 2>&1 | tee /tmp/compose-build.log; then
+          if ! docker compose --progress plain --env-file "$env_file" build 2>&1 | tee /tmp/compose-build.log; then
             echo '::error::Compose image build failed; bounded build diagnostics follow.'
             tail -n 30 /tmp/compose-build.log | while IFS= read -r line; do echo "::error::${line//%/%25}"; done
             exit 1
           fi
-          if ! docker compose --env-file "$env_file" up --detach 2>&1 | tee /tmp/compose-start.log; then
+          compose_diagnostics() {
             docker compose --env-file "$env_file" ps --all > /tmp/compose-ps.log 2>&1 || true
             docker compose --env-file "$env_file" logs --no-color --timestamps > /tmp/compose-services.log 2>&1 || true
             docker ps -a --no-trunc > /tmp/docker-ps.log 2>&1 || true
-            docker inspect $(docker compose --env-file "$env_file" ps --all -q 2>/dev/null) \
-              --format '{{.Name}} status={{.State.Status}} exit={{.State.ExitCode}} error={{.State.Error}} oom={{.State.OOMKilled}}' \
-              > /tmp/container-state.log 2>&1 || true
-            echo '::error::Compose startup failed; bounded service state, logs and container details follow.'
-            for file in /tmp/compose-start.log /tmp/compose-ps.log /tmp/container-state.log /tmp/compose-services.log /tmp/docker-ps.log; do
-              tail -n 20 "$file" | while IFS= read -r line; do echo "::error::${line//%/%25}"; done
+            for file in /tmp/compose-*.log /tmp/container-state.log /tmp/docker-ps.log; do
+              if [ -f "$file" ]; then tail -n 30 "$file" | while IFS= read -r line; do echo "::error::${line//%/%25}"; done; fi
             done
+          }
+          compose_run() {
+            local log_file="$1"
+            shift
+            if ! "$@" 2>&1 | tee "$log_file"; then
+              echo "::error::Compose command failed: $*"
+              compose_diagnostics
+              exit 1
+            fi
+          }
+          compose_run /tmp/compose-db-start.log docker compose --progress plain --env-file "$env_file" up --detach db
+          db_id="$(docker compose --env-file "$env_file" ps -q db)"
+          test -n "$db_id"
+          for attempt in $(seq 1 60); do
+            db_health="$(docker inspect --format '{{.State.Health.Status}}' "$db_id" 2>/dev/null || echo stopped)"
+            if [ "$db_health" = healthy ]; then break; fi
+            if [ "$db_health" = stopped ] || [ "$db_health" = unhealthy ]; then break; fi
+            sleep 2
+          done
+          if [ "$db_health" != healthy ]; then
+            docker inspect --format '{{.Name}} status={{.State.Status}} exit={{.State.ExitCode}} error={{.State.Error}} health={{if .State.Health}}{{.State.Health.Status}}{{end}} oom={{.State.OOMKilled}}' "$db_id" > /tmp/container-state.log 2>&1 || true
+            echo '::error::PostgreSQL did not become healthy.'
+            compose_diagnostics
             exit 1
           fi
-            done
+          compose_run /tmp/compose-migrate.log docker compose --progress plain --env-file "$env_file" up --detach migrate
+          migrate_id="$(docker compose --env-file "$env_file" ps --all -q migrate)"
+          test -n "$migrate_id"
+          migrate_status=running
+          migrate_exit=0
+          for attempt in $(seq 1 120); do
+            migrate_status="$(docker inspect --format '{{.State.Status}}' "$migrate_id" 2>/dev/null || echo missing)"
+            if [ "$migrate_status" = exited ]; then
+              migrate_exit="$(docker inspect --format '{{.State.ExitCode}}' "$migrate_id")"
+              break
+            fi
+            if [ "$migrate_status" = missing ] || [ "$migrate_status" = dead ]; then break; fi
+            sleep 1
+          done
+          if [ "$migrate_status" != exited ] || [ "$migrate_exit" != 0 ]; then
+            docker inspect --format '{{.Name}} status={{.State.Status}} exit={{.State.ExitCode}} error={{.State.Error}} oom={{.State.OOMKilled}}' "$migrate_id" > /tmp/container-state.log 2>&1 || true
+            echo '::error::Compose migration service did not complete successfully.'
+            cat /tmp/container-state.log | sed 's/%/%25/g' | while IFS= read -r line; do echo "::error::$line"; done
+            docker logs "$migrate_id" 2>&1 | tail -n 80 | sed 's/%/%25/g' | while IFS= read -r line; do echo "::error::$line"; done || true
+            compose_diagnostics
             exit 1
           fi
+          compose_run /tmp/compose-api-start.log docker compose --progress plain --env-file "$env_file" up --detach --no-deps api
           if ! curl --fail --silent --show-error --retry 30 --retry-delay 2 --retry-all-errors --max-time 5 http://127.0.0.1:4000/api/v1/health 2>&1 | tee /tmp/compose-health.log; then
             docker compose --env-file "$env_file" logs --no-color | tee /tmp/compose-services.log
             echo '::error::Compose health check failed; see service logs.'
@@ -361,6 +439,15 @@ jobs:
           test "$result" = '{"abandoned":true,"documentFailed":false}'
           recorded=$(docker compose --env-file "$env_file" exec -T db psql -v ON_ERROR_STOP=1 -A -t -U idcp -d idcp -c "SELECT status || '|' || (SELECT COUNT(*) FROM audit_logs WHERE action = 'worker.job_abandoned_offline' AND target_id = jobs.id) FROM jobs WHERE id = 'ci-abandon-job'")
           test "$recorded" = 'dead|1'
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: compose-smoke-failure-logs
+          path: |
+            /tmp/*compose*.log
+            /tmp/container-state.log
+            /tmp/docker-ps.log
+          if-no-files-found: ignore
 
   secrets:
     name: No committed secrets

@@ -73,9 +73,8 @@ services:
       - /tmp:rw,noexec,nosuid,size=1g,mode=1777
     cap_drop:
       - ALL
-    # The root bootstrap needs SETPCAP to preserve only SETUID/SETGID across its drop to `node`;
-    # it removes SETPCAP from the bounding set before starting the API. The child loses these caps
-    # when it changes to UID 10001.
+    # The root entrypoint needs SETPCAP to preserve only SETUID/SETGID across its drop to `node`.
+    # It removes SETPCAP from the bounding set before starting the API.
     cap_add:
       - SETUID
       - SETGID

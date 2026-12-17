@@ -1,0 +1,24 @@
+groups:
+  - name: idcp-api
+    rules:
+      - alert: IdcpApiUnavailable
+        expr: up{job="idcp-api"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: IDCP API scrape target is unavailable
+          description: Prometheus has failed to scrape the IDCP API for at least two minutes.
+
+      - alert: IdcpApiHighServerErrorRate
+        expr: |
+          sum(rate(idcp_http_requests_total{job="idcp-api",status=~"5.."}[5m]))
+          /
+          clamp_min(sum(rate(idcp_http_requests_total{job="idcp-api"}[5m])), 0.001)
+          > 0.05
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: IDCP API server error rate is above five percent
+          description: More than five percent of API requests returned 5xx for ten minutes.

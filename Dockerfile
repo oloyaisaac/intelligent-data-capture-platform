@@ -69,8 +69,8 @@ RUN groupadd --system --gid 10001 idcp-connector \
   && chmod 0700 /connector-output
 VOLUME ["/data", "/connector-output"]
 
-# The root entrypoint immediately drops to `node` while preserving only ambient SETUID/SETGID,
-# required for the connector's per-child uid/gid switch. The API server itself never runs as root.
+# The API and one-shot migrations run as the unprivileged node identity after the root wrapper
+# retains only SETUID/SETGID for connector child isolation.
 USER root
 EXPOSE 4000
 

@@ -8,7 +8,7 @@
     "android": "react-native run-android",
     "android:debug": "cd android && ./gradlew --stacktrace assembleDebug",
     "ios": "react-native run-ios",
-    "ios:simulator": "xcodebuild -quiet -project ios/IDCPMobile.xcodeproj -scheme IDCPMobile -configuration Debug -sdk iphonesimulator -arch arm64 -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build",
+    "ios:simulator": "xcodebuild -quiet -workspace ios/IDCPMobile.xcworkspace -scheme IDCPMobile -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath /tmp/idcp-ios-derived-data CODE_SIGNING_ALLOWED=NO build",
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {

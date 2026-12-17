@@ -97,10 +97,11 @@ SQLite writers are not a supported topology.
 **Single-host PostgreSQL Compose path.** `docker-compose.yml` configures one API/worker container,
 PostgreSQL 16, a one-shot migration service, and a persistent filesystem document volume. The
 image includes Tesseract English data for the default local OCR provider. Connector children run as
-UID/GID 10001, not as the API's `node` user; a root bootstrap uses `setpriv` to drop the server to
-`node` with only ambient `SETUID`/`SETGID`; Compose temporarily grants `SETPCAP` for this bootstrap,
-which is removed from the capability bounding set before API startup, and drops all other capabilities.
-The child loses those capabilities on its uid switch. The image mounts a separate `/connector-output`
+UID/GID 10001, not as the API's `node` user. A root bootstrap uses `setpriv` to drop the API to
+`node`, retaining only ambient `SETUID`/`SETGID` for the connector child launcher; Compose grants
+`SETPCAP` only for that bootstrap, which removes it from the capability bounding set before API
+startup. All capabilities are dropped from migrations; the child loses `SETUID`/`SETGID` on its uid
+switch. The image mounts a separate `/connector-output`
 volume, and keeps `/data` mode 0700 and inaccessible to the connector UID (even if supplementary groups are inherited). A startup entrypoint reapplies this mode after mounting persistent storage and fails closed if the API user cannot enforce it. The Compose smoke test checks that CSV
 connectors can write only to that output volume and cannot create paths under `/data`. The cited CI
 built and smoke-tested this path; it is not a production deployment or evidence of OCR quality. The
@@ -272,6 +273,11 @@ no longer exist.
 
 - `GET /api/v1/health` — `200` with `dependencies.db: "ok"`, or `503` with `"error"`. Suitable for an
   uptime check and for a supervisor's readiness probe.
+- `GET /api/v1/metrics` — Prometheus text format with per-process HTTP request counters and
+  duration sums by route template, method and status. It requires an authenticated organisation
+  administrator; scrape with an appropriately scoped admin credential and protect the scrape path.
+  It intentionally omits tenant IDs, raw URLs and queue/document metrics. Counters reset on restart
+  and are per process.
 - Structured JSON logs on stdout (`time`, `level`, `message`, plus context). Redaction is based on
   context key names and is not comprehensive: arrays, error messages and arbitrary strings may
   contain sensitive data. Do not assume logs are secret- or document-free; control inputs and access
@@ -282,10 +288,12 @@ no longer exist.
 - Graceful shutdown waits for active worker and maintenance work on `SIGTERM`/`SIGINT`; see the
   recovery and forced-kill limitations in §4.
 
-**What the operator must supply** (none of it exists in this repository yet)
+**What the operator must supply**
 
-- Uptime check against `/api/v1/health`, alerting on `503`.
-- Queue depth and job failures: there is no metrics endpoint, so read them from the database
+- Uptime check against `/api/v1/health`, alerting on `503`. `ops/prometheus/idcp-alerts.yml` contains
+  starter Prometheus rules for an unavailable scrape target and sustained 5xx rate; an operator must
+  configure a scrape target, alertmanager receiver, and verify delivery in the actual environment.
+- Queue depth and job failures are not yet exported as metrics; read them from the database
   (`SELECT status, COUNT(*) FROM jobs GROUP BY status`) or from `job failed` log lines.
 - Log shipping and retention (30 days hot, 12 months archived) — logs are stdout only.
 - Storage monitoring on `STORAGE_PATH` and `SQLITE_PATH` disk usage; neither is reported by the app.
@@ -333,14 +341,14 @@ This is a non-exhaustive operational gap list, not an assertion that all gaps ar
 fully assessed. `AGENT_STATE.md` contains historical claims; consult the dated R01 evidence and the
 individual reviewer tasks for current findings.
 
-| Gap                                | Consequence today                                                                                                                                                                                                                                                       | Fix                                                                                                                                                      |
-| ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| No image publish/deploy job or IaC | CI now builds and smoke-tests the Docker Compose stack, but no immutable image is published or deployed (§3)                                                                                                                                                            | Add tagged-image publishing and deployment automation after the hosting-provider decision                                                                |
-| Backup operations not automated    | SQLite backup/restore tooling requires stopped writers and manual execution; PostgreSQL and volume backups remain operator-managed (§5).                                                                                                                                | Schedule protected off-host backups and rehearse restores for each deployed driver.                                                                      |
-| No metrics endpoint or alerting    | Only logs and the health check; "queue depth" and "p95 latency" are not measured                                                                                                                                                                                        | `/metrics` for queue depth, job outcomes, extraction latency                                                                                             |
-| Rate limiting is in-process memory | Resets on restart and does not cover a second instance; `TRUST_PROXY` is right behind the documented proxy, and must be `false` if you expose the API directly (DEC-033)                                                                                                | Shared limiter when a queue/cache exists                                                                                                                 |
-| Development dependency advisories  | As of 2026-11-17, `npm audit` reports 6 moderate findings in the Electron packaging dependency chain via `minimatch` (GHSA-g3hv-75wg-m249). `npm audit --omit=dev` reports none and is gated in CI at moderate or above. Counts can change as advisories are published. | Monitor the full audit and upgrade or replace the packaging chain when a compatible fix is available; avoid untrusted glob patterns in packaging inputs. |
-| Signed installers not built        | Desktop/mobile distribution is manual (§7)                                                                                                                                                                                                                              | Release workflow per platform (DEC-022)                                                                                                                  |
+| Gap                                            | Consequence today                                                                                                                                                                                                                                                       | Fix                                                                                                                                                      |
+| ---------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| No image publish/deploy job or IaC             | CI now builds and smoke-tests the Docker Compose stack, but no immutable image is published or deployed (§3)                                                                                                                                                            | Add tagged-image publishing and deployment automation after the hosting-provider decision                                                                |
+| Backup operations not automated                | SQLite backup/restore tooling requires stopped writers and manual execution; PostgreSQL and volume backups remain operator-managed (§5).                                                                                                                                | Schedule protected off-host backups and rehearse restores for each deployed driver.                                                                      |
+| Partial metrics and no verified alert delivery | `/api/v1/metrics` exports per-process HTTP counts and duration sums only; no queue, extraction, or p95 metrics. Prometheus alert rules are starter configuration, not evidence that paging works.                                                                       | Add queue/extraction metrics, configure a protected Prometheus scrape and Alertmanager receiver, then trigger and verify an alert.                       |
+| Rate limiting is in-process memory             | Resets on restart and does not cover a second instance; `TRUST_PROXY` is right behind the documented proxy, and must be `false` if you expose the API directly (DEC-033)                                                                                                | Shared limiter when a queue/cache exists                                                                                                                 |
+| Development dependency advisories              | As of 2026-11-17, `npm audit` reports 6 moderate findings in the Electron packaging dependency chain via `minimatch` (GHSA-g3hv-75wg-m249). `npm audit --omit=dev` reports none and is gated in CI at moderate or above. Counts can change as advisories are published. | Monitor the full audit and upgrade or replace the packaging chain when a compatible fix is available; avoid untrusted glob patterns in packaging inputs. |
+| Signed installers not built                    | Desktop/mobile distribution is manual (§7)                                                                                                                                                                                                                              | Release workflow per platform (DEC-022)                                                                                                                  |
 
 Additional gaps:
 

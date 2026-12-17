@@ -1,11 +1,9 @@
 #!/bin/sh
 set -eu
 
-# Docker starts this tiny wrapper as root with only SETUID/SETGID capabilities. Keep those two
-# capabilities ambient while dropping the application to the unprivileged `node` identity, so Node
-# can create connector children as UID/GID 10001 without running the API itself as root.
+# The image starts this wrapper as root with SETUID/SETGID/SETPCAP. Preserve only the two
+# capabilities the API needs for its connector subprocesses while dropping to the node account.
 exec setpriv \
-  --securebits=+keep_caps \
   --reuid=node \
   --regid=node \
   --init-groups \
