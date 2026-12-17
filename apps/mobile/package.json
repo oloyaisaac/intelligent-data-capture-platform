@@ -6,7 +6,7 @@
   "scripts": {
     "start": "react-native start",
     "android": "react-native run-android",
-    "android:debug": "cd android && ./gradlew assembleDebug",
+    "android:debug": "cd android && ./gradlew --stacktrace assembleDebug",
     "ios": "react-native run-ios",
     "ios:simulator": "xcodebuild -project ios/IDCPMobile.xcodeproj -scheme IDCPMobile -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build",
     "typecheck": "tsc --noEmit -p tsconfig.json"

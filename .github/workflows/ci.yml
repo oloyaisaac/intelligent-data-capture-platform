@@ -100,7 +100,8 @@ jobs:
       - name: Compile Android debug app
         run: |
           if ! npm run android:debug --workspace=@idcp/mobile > /tmp/android-build.log 2>&1; then
-            tail -n 100 /tmp/android-build.log | while IFS= read -r line; do echo "::error::${line//%/%25}"; done
+            grep -Ei 'FAILURE:|FAILED|error:|exception|not found|cannot|could not|undefined reference' /tmp/android-build.log | tail -n 40 | while IFS= read -r line; do echo "::error::${line//%/%25}"; done || true
+            tail -n 30 /tmp/android-build.log | while IFS= read -r line; do echo "::error::${line//%/%25}"; done
             exit 1
           fi
           tail -n 20 /tmp/android-build.log
@@ -119,14 +120,16 @@ jobs:
       - name: Install CocoaPods dependencies
         run: |
           if ! pod install --verbose --project-directory=apps/mobile/ios > /tmp/pod-install.log 2>&1; then
-            tail -n 100 /tmp/pod-install.log | while IFS= read -r line; do echo "::error::${line//%/%25}"; done
+            grep -Ei 'error:|ERROR|exception|not found|cannot|could not|failed|No such' /tmp/pod-install.log | tail -n 40 | while IFS= read -r line; do echo "::error::${line//%/%25}"; done || true
+            tail -n 30 /tmp/pod-install.log | while IFS= read -r line; do echo "::error::${line//%/%25}"; done
             exit 1
           fi
           tail -n 20 /tmp/pod-install.log
       - name: Compile iOS simulator app
         run: |
           if ! npm run ios:simulator --workspace=@idcp/mobile > /tmp/ios-build.log 2>&1; then
-            tail -n 100 /tmp/ios-build.log | while IFS= read -r line; do echo "::error::${line//%/%25}"; done
+            grep -Ei 'error:|undefined symbols|ld: |failed|not found|cannot|could not|exception' /tmp/ios-build.log | tail -n 40 | while IFS= read -r line; do echo "::error::${line//%/%25}"; done || true
+            tail -n 30 /tmp/ios-build.log | while IFS= read -r line; do echo "::error::${line//%/%25}"; done
             exit 1
           fi
           tail -n 20 /tmp/ios-build.log
@@ -162,7 +165,8 @@ jobs:
         shell: bash
         run: |
           if ! npm run ${{ matrix.script }} --workspace=@idcp/desktop > /tmp/desktop-package.log 2>&1; then
-            tail -n 100 /tmp/desktop-package.log | while IFS= read -r line; do echo "::error::${line//%/%25}"; done
+            grep -Ei 'error:|ERR!|exception|not found|cannot|could not|failed|denied' /tmp/desktop-package.log | tail -n 40 | while IFS= read -r line; do echo "::error::${line//%/%25}"; done || true
+            tail -n 30 /tmp/desktop-package.log | while IFS= read -r line; do echo "::error::${line//%/%25}"; done
             exit 1
           fi
           tail -n 20 /tmp/desktop-package.log
