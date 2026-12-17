@@ -90,18 +90,9 @@ android {
         versionCode 1
         versionName "1.0"
     }
-    signingConfigs {
-        debug {
-            storeFile file('debug.keystore')
-            storePassword 'android'
-            keyAlias 'androiddebugkey'
-            keyPassword 'android'
-        }
-    }
+    // The Android Gradle Plugin signs debug builds with its user-local debug key. Never keep a
+    // debug keystore in the repository; it is ignored as key material by secret scanning.
     buildTypes {
-        debug {
-            signingConfig signingConfigs.debug
-        }
         release {
             // Never sign a distributable with the shared debug key. Production signing belongs in
             // CI/release secrets and is deliberately not checked into this repository.

@@ -1,6 +1,6 @@
 # Native mobile builds
 
-The React Native application now has checked-in Android and iOS project scaffolding and CI compile jobs. This is a buildable-project baseline, **not evidence of a signed or released app**. CI also builds unsigned desktop packages on Windows, macOS, and Linux (Debian package).
+The React Native application now has checked-in Android and iOS project scaffolding and CI compile jobs. This is a buildable-project baseline, **not evidence of a signed or released app**. CI also builds unsigned desktop packages on Windows, macOS, and Linux (AppImage).
 
 ## Android
 

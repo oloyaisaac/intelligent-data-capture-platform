@@ -143,7 +143,7 @@ jobs:
         include:
           - platform: linux
             runner: ubuntu-latest
-            script: package:linux:deb
+            script: package:linux
           - platform: windows
             runner: windows-latest
             script: package:win

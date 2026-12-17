@@ -13,8 +13,7 @@
     "package": "node ../../scripts/configure-desktop-api.mjs --check && npm run build && npm run build:electron && electron-builder --config electron-builder.json",
     "package:win": "node ../../scripts/configure-desktop-api.mjs --check && npm run build && npm run build:electron && electron-builder --config electron-builder.json --win",
     "package:mac": "node ../../scripts/configure-desktop-api.mjs --check && npm run build && npm run build:electron && electron-builder --config electron-builder.json --mac",
-    "package:linux": "node ../../scripts/configure-desktop-api.mjs --check && npm run build && npm run build:electron && electron-builder --config electron-builder.json --linux",
-    "package:linux:deb": "node ../../scripts/configure-desktop-api.mjs --check && npm run build && npm run build:electron && electron-builder --config electron-builder.json --linux deb --x64"
+    "package:linux": "node ../../scripts/configure-desktop-api.mjs --check && npm run build && npm run build:electron && electron-builder --config electron-builder.json --linux AppImage --x64"
   },
   "dependencies": {
     "@idcp/shared": "*",
