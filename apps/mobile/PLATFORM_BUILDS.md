@@ -12,7 +12,7 @@ The React Native application now has checked-in Android and iOS project scaffold
 ## iOS
 
 - Native project: `ios/IDCPMobile.xcodeproj`, with the React Native `Podfile`, Swift app delegate, app resources, and camera-use disclosure.
-- On macOS after `npm ci`, run `pod install --project-directory=apps/mobile/ios`, then `npm run ios:simulator --workspace=@idcp/mobile`.
+- On macOS after `npm ci`, run `pod install --project-directory=apps/mobile/ios`, then `npm run ios:simulator --workspace=@idcp/mobile`. The Podfile builds React Native Core from source instead of using the prebuilt XCFramework so the Swift `React` module is available to the app target.
 - Simulator/device signing, provisioning, archive export, and App Store distribution require an Apple development/release environment and are not configured here.
 
 ## Verification limits and next work
