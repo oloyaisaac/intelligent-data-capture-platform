@@ -94,7 +94,7 @@ jobs:
           sdkmanager="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager | sort -V | tail -n 1)"
           test -x "$sdkmanager"
           yes | "$sdkmanager" --licenses >/dev/null
-          "$sdkmanager" "platforms;android-36" "build-tools;36.0.0" "ndk;27.1.12297006"
+          "$sdkmanager" "platforms;android-36" "build-tools;36.0.0" "ndk;27.1.12297006" "emulator" "platform-tools" "system-images;android-35;google_apis;x86_64"
       - name: Install workspace dependencies
         run: npm ci
       - name: Compile Android debug app
@@ -105,11 +105,26 @@ jobs:
             exit 1
           fi
           tail -n 20 /tmp/android-build.log
+      - name: Install and launch on Android emulator
+        run: |
+          echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n idcp-ci -k 'system-images;android-35;google_apis;x86_64' --device pixel_2
+          "$ANDROID_HOME/emulator/emulator" -avd idcp-ci -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect > /tmp/android-emulator.log 2>&1 &
+          adb wait-for-device
+          for attempt in $(seq 1 60); do
+            if [ "$(adb shell getprop sys.boot_completed 2>/dev/null | xargs)" = '1' ]; then break; fi
+            sleep 5
+          done
+          test "$(adb shell getprop sys.boot_completed | xargs)" = '1'
+          adb install -r apps/mobile/android/app/build/outputs/apk/debug/app-debug.apk
+          adb shell am start -W -n com.idcpmobile/.MainActivity
+          adb shell pidof com.idcpmobile
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
           name: android-debug-build-log
-          path: /tmp/android-build.log
+          path: |
+            /tmp/android-build.log
+            /tmp/android-emulator.log
           if-no-files-found: ignore
 
   mobile-ios:
@@ -141,6 +156,14 @@ jobs:
             exit 1
           fi
           tail -n 20 /tmp/ios-build.log
+      - name: Install and launch on iOS Simulator
+        run: |
+          device_id="$(xcrun simctl list devices available | awk -F'[()]' '/iPhone/ { print $2; exit }')"
+          test -n "$device_id"
+          xcrun simctl boot "$device_id" || true
+          xcrun simctl bootstatus "$device_id" -b
+          xcrun simctl install "$device_id" /tmp/idcp-ios-derived-data/Build/Products/Debug-iphonesimulator/IDCPMobile.app
+          xcrun simctl launch "$device_id" org.reactjs.native.example.IDCPMobile
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
@@ -309,12 +332,12 @@ jobs:
             docker compose --env-file "$env_file" down --volumes --remove-orphans
           }
           trap cleanup EXIT
-          if ! docker compose --env-file "$env_file" build 2>&1 | tee /tmp/compose-build.log; then
+          if ! docker compose --progress plain --env-file "$env_file" build 2>&1 | tee /tmp/compose-build.log; then
             echo '::error::Compose image build failed; bounded build diagnostics follow.'
             tail -n 30 /tmp/compose-build.log | while IFS= read -r line; do echo "::error::${line//%/%25}"; done
             exit 1
           fi
-          if ! docker compose --env-file "$env_file" up --detach 2>&1 | tee /tmp/compose-start.log; then
+          if ! docker compose --progress plain --env-file "$env_file" up --detach 2>&1 | tee /tmp/compose-start.log; then
             docker compose --env-file "$env_file" ps --all > /tmp/compose-ps.log 2>&1 || true
             docker compose --env-file "$env_file" logs --no-color --timestamps > /tmp/compose-services.log 2>&1 || true
             docker ps -a --no-trunc > /tmp/docker-ps.log 2>&1 || true
