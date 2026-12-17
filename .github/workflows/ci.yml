@@ -134,8 +134,10 @@ jobs:
       - name: Compile iOS simulator app
         run: |
           if ! npm run ios:simulator --workspace=@idcp/mobile > /tmp/ios-build.log 2>&1; then
-            grep -Ei 'error:|undefined symbols|ld: |failed|not found|cannot|could not|exception' /tmp/ios-build.log | tail -n 40 | while IFS= read -r line; do echo "::error::${line//%/%25}"; done || true
-            tail -n 30 /tmp/ios-build.log | while IFS= read -r line; do echo "::error::${line//%/%25}"; done
+            diagnostics="$(grep -Ei 'error:|undefined symbols|ld:.*(not found|error)|failed|cannot|could not|exception|BUILD FAILED' /tmp/ios-build.log | tail -n 25 || true)"
+            if [ -z "$diagnostics" ]; then diagnostics="$(tail -n 30 /tmp/ios-build.log)"; fi
+            summary="$(printf '%s' "$diagnostics" | tr '\n' ' | ' | cut -c1-12000)"
+            echo "::error::iOS simulator build failed: ${summary//%/%25}"
             exit 1
           fi
           tail -n 20 /tmp/ios-build.log

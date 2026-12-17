@@ -429,9 +429,15 @@
       "dependsOn": ["FOUND-003"],
       "artifacts": ["apps/mobile/src/App.tsx", "apps/mobile/src/screens/CaptureScreen.tsx"],
       "verification": {
-        "evidence": ["apps/mobile/src/App.tsx", "apps/mobile/test/mobile.test.ts"],
+        "evidence": [
+          "apps/mobile/src/App.tsx",
+          "apps/mobile/test/mobile.test.ts",
+          "apps/mobile/android/settings.gradle",
+          "apps/mobile/ios/IDCPMobile.xcodeproj/project.pbxproj",
+          ".github/workflows/ci.yml"
+        ],
         "notVerified": [
-          "Android Gradle and iOS Xcode project scaffolds and CI compile jobs are checked in; the simulator/debug builds are not considered verified until those jobs pass. No physical-device acceptance, signed release build, or store submission is evidenced."
+          "The Android debug build passed in GitHub CI. The iOS simulator build is still failing in CI and must be fixed before calling both native targets verified. No physical-device acceptance, signed release build, or store submission is evidenced."
         ]
       }
     },
@@ -708,10 +714,11 @@
         "evidence": [
           "apps/desktop/src/main/electron-main.ts",
           "apps/desktop/test/shell.test.ts",
-          "scripts/validate-packaging.mjs"
+          "scripts/validate-packaging.mjs",
+          ".github/workflows/ci.yml"
         ],
         "notVerified": [
-          "CI is configured to build unsigned Windows, macOS, and Linux packages; those jobs must pass before treating packaging as verified. No packaged-runtime launch acceptance, production code signing, macOS notarization, or functioning update feed is evidenced."
+          "Unsigned Windows, macOS, and Linux AppImage packages have passed the CI packaging jobs. No packaged-runtime launch acceptance, production code signing, macOS notarization, or functioning update feed is evidenced."
         ]
       }
     },
