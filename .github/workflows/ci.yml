@@ -106,34 +106,18 @@ jobs:
           fi
           tail -n 20 /tmp/android-build.log
       - name: Install and launch on Android emulator
-        run: |
-          set -euo pipefail
-          {
-            avdmanager="$(find "$ANDROID_HOME/cmdline-tools" -type f -name avdmanager | sort -V | tail -n 1)"
-            test -x "$avdmanager"
-            test -x "$ANDROID_HOME/emulator/emulator"
-            adb="$ANDROID_HOME/platform-tools/adb"
-            test -x "$adb"
-            export ANDROID_AVD_HOME="$HOME/.android/avd"
-            mkdir -p "$ANDROID_AVD_HOME"
-            timeout 180 "$avdmanager" create avd --force -n idcp-ci -k 'system-images;android-35;google_apis;x86_64' --device pixel_2 <<< 'no'
-            "$avdmanager" list avd
-            "$ANDROID_HOME/emulator/emulator" -list-avds | grep -qx idcp-ci
-            "$ANDROID_HOME/emulator/emulator" -avd idcp-ci -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > /tmp/android-emulator-runtime.log 2>&1 &
-            timeout 180 "$adb" wait-for-device
-            for attempt in $(seq 1 60); do
-              if [ "$(timeout 30 "$adb" shell getprop sys.boot_completed 2>/dev/null | xargs)" = '1' ]; then break; fi
-              sleep 5
-            done
-            test "$(timeout 30 "$adb" shell getprop sys.boot_completed | xargs)" = '1'
-            "$adb" install -r apps/mobile/android/app/build/outputs/apk/debug/app-debug.apk
-            "$adb" shell am start -W -n com.idcpmobile/.MainActivity
-            "$adb" shell pidof com.idcpmobile
-          } > /tmp/android-emulator-smoke.log 2>&1 || {
-            tail -n 40 /tmp/android-emulator-smoke.log | while IFS= read -r line; do echo "::error::${line//%/%25}"; done
-            tail -n 40 /tmp/android-emulator-runtime.log 2>/dev/null | while IFS= read -r line; do echo "::error::${line//%/%25}"; done || true
-            exit 1
-          }
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: Pixel_2
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-audio -no-boot-anim
+          disable-animations: true
+          script: |
+            adb install -r apps/mobile/android/app/build/outputs/apk/debug/app-debug.apk
+            adb shell am start -W -n com.idcpmobile/.MainActivity
+            adb shell pidof com.idcpmobile
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
@@ -355,19 +339,40 @@ jobs:
             tail -n 30 /tmp/compose-build.log | while IFS= read -r line; do echo "::error::${line//%/%25}"; done
             exit 1
           fi
-          if ! docker compose --progress plain --env-file "$env_file" up --detach 2>&1 | tee /tmp/compose-start.log; then
+          compose_diagnostics() {
             docker compose --env-file "$env_file" ps --all > /tmp/compose-ps.log 2>&1 || true
             docker compose --env-file "$env_file" logs --no-color --timestamps > /tmp/compose-services.log 2>&1 || true
             docker ps -a --no-trunc > /tmp/docker-ps.log 2>&1 || true
-            docker inspect $(docker compose --env-file "$env_file" ps --all -q 2>/dev/null) \
-              --format '{{.Name}} status={{.State.Status}} exit={{.State.ExitCode}} error={{.State.Error}} oom={{.State.OOMKilled}}' \
-              > /tmp/container-state.log 2>&1 || true
-            echo '::error::Compose startup failed; bounded service state, logs and container details follow.'
-            for file in /tmp/compose-start.log /tmp/compose-ps.log /tmp/container-state.log /tmp/compose-services.log /tmp/docker-ps.log; do
-              tail -n 20 "$file" | while IFS= read -r line; do echo "::error::${line//%/%25}"; done
+            for file in /tmp/compose-*.log /tmp/container-state.log /tmp/docker-ps.log; do
+              if [ -f "$file" ]; then tail -n 30 "$file" | while IFS= read -r line; do echo "::error::${line//%/%25}"; done; fi
             done
+          }
+          compose_run() {
+            local log_file="$1"
+            shift
+            if ! "$@" 2>&1 | tee "$log_file"; then
+              echo "::error::Compose command failed: $*"
+              compose_diagnostics
+              exit 1
+            fi
+          }
+          compose_run /tmp/compose-db-start.log docker compose --progress plain --env-file "$env_file" up --detach db
+          db_id="$(docker compose --env-file "$env_file" ps -q db)"
+          test -n "$db_id"
+          for attempt in $(seq 1 60); do
+            db_health="$(docker inspect --format '{{.State.Health.Status}}' "$db_id" 2>/dev/null || echo stopped)"
+            if [ "$db_health" = healthy ]; then break; fi
+            if [ "$db_health" = stopped ] || [ "$db_health" = unhealthy ]; then break; fi
+            sleep 2
+          done
+          if [ "$db_health" != healthy ]; then
+            docker inspect --format '{{.Name}} status={{.State.Status}} exit={{.State.ExitCode}} error={{.State.Error}} health={{if .State.Health}}{{.State.Health.Status}}{{end}} oom={{.State.OOMKilled}}' "$db_id" > /tmp/container-state.log 2>&1 || true
+            echo '::error::PostgreSQL did not become healthy.'
+            compose_diagnostics
             exit 1
           fi
+          compose_run /tmp/compose-migrate.log docker compose --progress plain --env-file "$env_file" run --rm --no-deps migrate
+          compose_run /tmp/compose-api-start.log docker compose --progress plain --env-file "$env_file" up --detach --no-deps api
           if ! curl --fail --silent --show-error --retry 30 --retry-delay 2 --retry-all-errors --max-time 5 http://127.0.0.1:4000/api/v1/health 2>&1 | tee /tmp/compose-health.log; then
             docker compose --env-file "$env_file" logs --no-color | tee /tmp/compose-services.log
             echo '::error::Compose health check failed; see service logs.'
