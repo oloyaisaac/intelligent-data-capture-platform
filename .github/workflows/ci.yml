@@ -105,6 +105,12 @@ jobs:
             exit 1
           fi
           tail -n 20 /tmp/android-build.log
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: android-debug-build-log
+          path: /tmp/android-build.log
+          if-no-files-found: ignore
 
   mobile-ios:
     name: iOS simulator build (React Native)
@@ -133,6 +139,12 @@ jobs:
             exit 1
           fi
           tail -n 20 /tmp/ios-build.log
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: ios-simulator-build-log
+          path: /tmp/ios-build.log
+          if-no-files-found: ignore
 
   desktop-packages:
     name: Desktop package (${{ matrix.platform }})
@@ -170,6 +182,12 @@ jobs:
             exit 1
           fi
           tail -n 20 /tmp/desktop-package.log
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: desktop-package-${{ matrix.platform }}-log
+          path: /tmp/desktop-package.log
+          if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         with:
           name: idcp-desktop-${{ matrix.platform }}-unsigned

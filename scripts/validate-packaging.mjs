@@ -27,6 +27,10 @@ const viteConfig = read('apps/desktop/vite.config.ts');
 
 expect(config.asar === true, 'packaging must keep ASAR enabled');
 expect(config.appId === 'com.idcp.desktop', 'unexpected application id');
+expect(
+  config.linux?.executableName === 'idcp',
+  'Linux executableName must be a filesystem-safe, unscoped application name',
+);
 
 for (const platform of ['win', 'mac', 'linux']) {
   const target = config[platform]?.target;
