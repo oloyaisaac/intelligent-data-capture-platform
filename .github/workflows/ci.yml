@@ -107,17 +107,29 @@ jobs:
           tail -n 20 /tmp/android-build.log
       - name: Install and launch on Android emulator
         run: |
-          echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n idcp-ci -k 'system-images;android-35;google_apis;x86_64' --device pixel_2
-          "$ANDROID_HOME/emulator/emulator" -avd idcp-ci -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect > /tmp/android-emulator.log 2>&1 &
-          adb wait-for-device
-          for attempt in $(seq 1 60); do
-            if [ "$(adb shell getprop sys.boot_completed 2>/dev/null | xargs)" = '1' ]; then break; fi
-            sleep 5
-          done
-          test "$(adb shell getprop sys.boot_completed | xargs)" = '1'
-          adb install -r apps/mobile/android/app/build/outputs/apk/debug/app-debug.apk
-          adb shell am start -W -n com.idcpmobile/.MainActivity
-          adb shell pidof com.idcpmobile
+          set -euo pipefail
+          {
+            avdmanager="$(find "$ANDROID_HOME/cmdline-tools" -type f -name avdmanager | sort -V | tail -n 1)"
+            test -x "$avdmanager"
+            test -x "$ANDROID_HOME/emulator/emulator"
+            adb="$ANDROID_HOME/platform-tools/adb"
+            test -x "$adb"
+            echo no | "$avdmanager" create avd -n idcp-ci -k 'system-images;android-35;google_apis;x86_64' --device pixel_2
+            "$ANDROID_HOME/emulator/emulator" -avd idcp-ci -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect > /tmp/android-emulator-runtime.log 2>&1 &
+            "$adb" wait-for-device
+            for attempt in $(seq 1 60); do
+              if [ "$("$adb" shell getprop sys.boot_completed 2>/dev/null | xargs)" = '1' ]; then break; fi
+              sleep 5
+            done
+            test "$("$adb" shell getprop sys.boot_completed | xargs)" = '1'
+            "$adb" install -r apps/mobile/android/app/build/outputs/apk/debug/app-debug.apk
+            "$adb" shell am start -W -n com.idcpmobile/.MainActivity
+            "$adb" shell pidof com.idcpmobile
+          } > /tmp/android-emulator-smoke.log 2>&1 || {
+            tail -n 40 /tmp/android-emulator-smoke.log | while IFS= read -r line; do echo "::error::${line//%/%25}"; done
+            tail -n 40 /tmp/android-emulator-runtime.log 2>/dev/null | while IFS= read -r line; do echo "::error::${line//%/%25}"; done || true
+            exit 1
+          }
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
@@ -125,6 +137,8 @@ jobs:
           path: |
             /tmp/android-build.log
             /tmp/android-emulator.log
+            /tmp/android-emulator-runtime.log
+            /tmp/android-emulator-smoke.log
           if-no-files-found: ignore
 
   mobile-ios:
