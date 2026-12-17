@@ -188,11 +188,24 @@ jobs:
             docker compose --env-file "$env_file" down --volumes --remove-orphans
           }
           trap cleanup EXIT
-          if ! docker compose --env-file "$env_file" up --build --detach 2>&1 | tee /tmp/compose-build.log; then
-            docker compose --env-file "$env_file" logs --no-color > /tmp/compose-services.log 2>&1 || true
-            echo '::error::Compose startup failed; bounded build/service diagnostics follow.'
-            tail -n 12 /tmp/compose-build.log /tmp/compose-services.log | while IFS= read -r line; do
-              echo "::error::${line//%/%25}"
+          if ! docker compose --env-file "$env_file" build 2>&1 | tee /tmp/compose-build.log; then
+            echo '::error::Compose image build failed; bounded build diagnostics follow.'
+            tail -n 30 /tmp/compose-build.log | while IFS= read -r line; do echo "::error::${line//%/%25}"; done
+            exit 1
+          fi
+          if ! docker compose --env-file "$env_file" up --detach 2>&1 | tee /tmp/compose-start.log; then
+            docker compose --env-file "$env_file" ps --all > /tmp/compose-ps.log 2>&1 || true
+            docker compose --env-file "$env_file" logs --no-color --timestamps > /tmp/compose-services.log 2>&1 || true
+            docker ps -a --no-trunc > /tmp/docker-ps.log 2>&1 || true
+            docker inspect $(docker compose --env-file "$env_file" ps --all -q 2>/dev/null) \
+              --format '{{.Name}} status={{.State.Status}} exit={{.State.ExitCode}} error={{.State.Error}} oom={{.State.OOMKilled}}' \
+              > /tmp/container-state.log 2>&1 || true
+            echo '::error::Compose startup failed; bounded service state, logs and container details follow.'
+            for file in /tmp/compose-start.log /tmp/compose-ps.log /tmp/container-state.log /tmp/compose-services.log /tmp/docker-ps.log; do
+              tail -n 20 "$file" | while IFS= read -r line; do echo "::error::${line//%/%25}"; done
+            done
+            exit 1
+          fi
             done
             exit 1
           fi
