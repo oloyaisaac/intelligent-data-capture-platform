@@ -89,7 +89,12 @@ jobs:
           distribution: temurin
           java-version: '17'
           cache: gradle
-      - uses: android-actions/setup-android@v3
+      - name: Install Android SDK packages
+        run: |
+          sdkmanager="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager | sort -V | tail -n 1)"
+          test -x "$sdkmanager"
+          yes | "$sdkmanager" --licenses >/dev/null
+          "$sdkmanager" "platforms;android-36" "build-tools;36.0.0" "ndk;27.1.12297006"
       - name: Install workspace dependencies
         run: npm ci
       - name: Compile Android debug app
@@ -107,7 +112,7 @@ jobs:
       - name: Install workspace dependencies
         run: npm ci
       - name: Install CocoaPods dependencies
-        run: pod install --project-directory=apps/mobile/ios
+        run: pod install --verbose --project-directory=apps/mobile/ios
       - name: Compile iOS simulator app
         run: npm run ios:simulator --workspace=@idcp/mobile
 
@@ -120,7 +125,7 @@ jobs:
         include:
           - platform: linux
             runner: ubuntu-latest
-            script: package:linux
+            script: package:linux:deb
           - platform: windows
             runner: windows-latest
             script: package:win

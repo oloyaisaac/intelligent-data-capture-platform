@@ -62,7 +62,13 @@ expect(
   pkg.scripts?.['build:electron']?.includes('configure-desktop-api.mjs'),
   'build:electron must generate the baked API configuration consumed by the main process',
 );
-for (const script of ['package', 'package:win', 'package:mac', 'package:linux']) {
+for (const script of [
+  'package',
+  'package:win',
+  'package:mac',
+  'package:linux',
+  'package:linux:deb',
+]) {
   expect(
     pkg.scripts?.[script]?.includes('configure-desktop-api.mjs --check'),
     `${script} must reject a missing or invalid API_BASE_URL before building`,
