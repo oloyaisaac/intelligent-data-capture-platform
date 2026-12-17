@@ -57,16 +57,6 @@ services:
     restart: 'no'
     command: ['node', 'dist/migrate.js']
     environment: *backend-environment
-    # The shared image entrypoint drops the root bootstrap to `node` with setpriv; match the API's
-    # minimal capability set so the migration service can perform the same privilege drop.
-    cap_drop:
-      - ALL
-    cap_add:
-      - SETUID
-      - SETGID
-      - SETPCAP
-    security_opt:
-      - no-new-privileges:true
     depends_on:
       db:
         condition: service_healthy
@@ -83,13 +73,10 @@ services:
       - /tmp:rw,noexec,nosuid,size=1g,mode=1777
     cap_drop:
       - ALL
-    # The root bootstrap needs SETPCAP to preserve only SETUID/SETGID across its drop to `node`;
-    # it removes SETPCAP from the bounding set before starting the API. The child loses these caps
-    # when it changes to UID 10001.
+    # The non-root API needs only these capabilities to launch isolated connector children as UID/GID 10001.
     cap_add:
       - SETUID
       - SETGID
-      - SETPCAP
     security_opt:
       - no-new-privileges:true
     pids_limit: 256
