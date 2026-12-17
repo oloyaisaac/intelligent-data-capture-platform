@@ -111,10 +111,7 @@ jobs:
           api-level: 35
           target: google_apis
           arch: x86_64
-          profile: Pixel_2
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-audio -no-boot-anim
-          disable-animations: true
-          script: adb devices -l
+          script: echo 'Android emulator is ready'
       - name: Install and launch IDCP on Android emulator
         run: |
           if ! adb install -r apps/mobile/android/app/build/outputs/apk/debug/app-debug.apk; then

@@ -57,6 +57,16 @@ services:
     restart: 'no'
     command: ['node', 'dist/migrate.js']
     environment: *backend-environment
+    # The shared image entrypoint drops the root bootstrap to `node` with setpriv; match the API's
+    # minimal capability set so the migration service can perform the same privilege drop.
+    cap_drop:
+      - ALL
+    cap_add:
+      - SETUID
+      - SETGID
+      - SETPCAP
+    security_opt:
+      - no-new-privileges:true
     depends_on:
       db:
         condition: service_healthy
