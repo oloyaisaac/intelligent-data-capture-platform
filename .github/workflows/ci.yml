@@ -327,9 +327,6 @@ jobs:
             done
             exit 1
           fi
-            done
-            exit 1
-          fi
           if ! curl --fail --silent --show-error --retry 30 --retry-delay 2 --retry-all-errors --max-time 5 http://127.0.0.1:4000/api/v1/health 2>&1 | tee /tmp/compose-health.log; then
             docker compose --env-file "$env_file" logs --no-color | tee /tmp/compose-services.log
             echo '::error::Compose health check failed; see service logs.'
@@ -361,6 +358,15 @@ jobs:
           test "$result" = '{"abandoned":true,"documentFailed":false}'
           recorded=$(docker compose --env-file "$env_file" exec -T db psql -v ON_ERROR_STOP=1 -A -t -U idcp -d idcp -c "SELECT status || '|' || (SELECT COUNT(*) FROM audit_logs WHERE action = 'worker.job_abandoned_offline' AND target_id = jobs.id) FROM jobs WHERE id = 'ci-abandon-job'")
           test "$recorded" = 'dead|1'
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: compose-smoke-failure-logs
+          path: |
+            /tmp/*compose*.log
+            /tmp/container-state.log
+            /tmp/docker-ps.log
+          if-no-files-found: ignore
 
   secrets:
     name: No committed secrets
