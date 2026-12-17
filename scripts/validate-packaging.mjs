@@ -27,6 +27,10 @@ const viteConfig = read('apps/desktop/vite.config.ts');
 
 expect(config.asar === true, 'packaging must keep ASAR enabled');
 expect(config.appId === 'com.idcp.desktop', 'unexpected application id');
+expect(
+  config.linux?.executableName === 'idcp',
+  'Linux executableName must be a filesystem-safe, unscoped application name',
+);
 
 for (const platform of ['win', 'mac', 'linux']) {
   const target = config[platform]?.target;
@@ -48,6 +52,11 @@ expect(
 expect(
   typeof pkg.devDependencies?.electron === 'string',
   'Electron must be a declared build dependency; electron-builder alone cannot produce a runnable app',
+);
+expect(
+  typeof pkg.devDependencies?.electron === 'string' &&
+    /^\d+\.\d+\.\d+$/.test(pkg.devDependencies.electron),
+  'Electron must be pinned to an exact version for reproducible native packaging',
 );
 expect(
   typeof pkg.devDependencies?.['electron-builder'] === 'string',

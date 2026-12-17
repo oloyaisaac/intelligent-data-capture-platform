@@ -9,8 +9,20 @@ async function request(path, body, token) {
     },
     body: JSON.stringify(body),
   });
-  const value = await response.json();
-  if (!response.ok) throw new Error(`Unexpected ${response.status} from ${path}`);
+  const responseText = await response.text();
+  let value;
+  try {
+    value = responseText ? JSON.parse(responseText) : {};
+  } catch {
+    value = { raw: responseText.slice(0, 500) };
+  }
+  if (!response.ok) {
+    // The response is synthetic CI data; surface bounded server details to make smoke failures
+    // actionable without ever printing credentials or request bodies.
+    throw new Error(
+      `Unexpected ${response.status} from ${path}: ${JSON.stringify(value).slice(0, 800)}`,
+    );
+  }
   return value;
 }
 const account = await request('/auth/register', {

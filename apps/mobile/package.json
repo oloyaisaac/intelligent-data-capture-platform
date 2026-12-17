@@ -6,7 +6,9 @@
   "scripts": {
     "start": "react-native start",
     "android": "react-native run-android",
+    "android:debug": "cd android && ./gradlew --stacktrace assembleDebug",
     "ios": "react-native run-ios",
+    "ios:simulator": "xcodebuild -quiet -project ios/IDCPMobile.xcodeproj -scheme IDCPMobile -configuration Debug -sdk iphonesimulator -arch arm64 -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build",
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
@@ -24,6 +26,9 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@react-native-community/cli": "20.2.0",
+    "@react-native-community/cli-platform-android": "20.2.0",
+    "@react-native-community/cli-platform-ios": "20.2.0",
     "@types/react": "^19.0.2"
   }
 }

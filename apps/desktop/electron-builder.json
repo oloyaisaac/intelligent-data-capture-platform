@@ -33,6 +33,7 @@
     "gatekeeperAssess": false
   },
   "linux": {
+    "executableName": "idcp",
     "category": "Office",
     "target": [
       { "target": "AppImage", "arch": ["x64", "arm64"] },

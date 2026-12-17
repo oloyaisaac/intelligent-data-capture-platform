@@ -75,6 +75,127 @@ jobs:
       - name: Build renderer
         run: npm run build --workspace @idcp/desktop
 
+  mobile-android:
+    name: Android debug build (React Native)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.x'
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+      - name: Install Android SDK packages
+        run: |
+          sdkmanager="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager | sort -V | tail -n 1)"
+          test -x "$sdkmanager"
+          yes | "$sdkmanager" --licenses >/dev/null
+          "$sdkmanager" "platforms;android-36" "build-tools;36.0.0" "ndk;27.1.12297006"
+      - name: Install workspace dependencies
+        run: npm ci
+      - name: Compile Android debug app
+        run: |
+          if ! npm run android:debug --workspace=@idcp/mobile > /tmp/android-build.log 2>&1; then
+            grep -Ei 'FAILURE:|FAILED|error:|exception|not found|cannot|could not|undefined reference' /tmp/android-build.log | tail -n 40 | while IFS= read -r line; do echo "::error::${line//%/%25}"; done || true
+            tail -n 30 /tmp/android-build.log | while IFS= read -r line; do echo "::error::${line//%/%25}"; done
+            exit 1
+          fi
+          tail -n 20 /tmp/android-build.log
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: android-debug-build-log
+          path: /tmp/android-build.log
+          if-no-files-found: ignore
+
+  mobile-ios:
+    name: iOS simulator build (React Native)
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.x'
+          cache: npm
+      - name: Install workspace dependencies
+        run: npm ci
+      - name: Install CocoaPods dependencies
+        run: |
+          if ! pod install --verbose --project-directory=apps/mobile/ios > /tmp/pod-install.log 2>&1; then
+            grep -Ei 'error:|ERROR|exception|not found|cannot|could not|failed|No such' /tmp/pod-install.log | tail -n 40 | while IFS= read -r line; do echo "::error::${line//%/%25}"; done || true
+            tail -n 30 /tmp/pod-install.log | while IFS= read -r line; do echo "::error::${line//%/%25}"; done
+            exit 1
+          fi
+          tail -n 20 /tmp/pod-install.log
+      - name: Compile iOS simulator app
+        run: |
+          if ! npm run ios:simulator --workspace=@idcp/mobile > /tmp/ios-build.log 2>&1; then
+            diagnostics="$(grep -Ei 'error:|undefined symbols|ld:.*(not found|error)|failed|cannot|could not|exception|BUILD FAILED' /tmp/ios-build.log | tail -n 25 || true)"
+            if [ -z "$diagnostics" ]; then diagnostics="$(tail -n 30 /tmp/ios-build.log)"; fi
+            summary="$(printf '%s' "$diagnostics" | tr '\n' ' | ' | cut -c1-12000)"
+            echo "::error::iOS simulator build failed: ${summary//%/%25}"
+            exit 1
+          fi
+          tail -n 20 /tmp/ios-build.log
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: ios-simulator-build-log
+          path: /tmp/ios-build.log
+          if-no-files-found: ignore
+
+  desktop-packages:
+    name: Desktop package (${{ matrix.platform }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux
+            runner: ubuntu-latest
+            script: package:linux
+          - platform: windows
+            runner: windows-latest
+            script: package:win
+          - platform: macos
+            runner: macos-15
+            script: package:mac
+    env:
+      API_BASE_URL: https://api.example.invalid/api/v1
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.x'
+          cache: npm
+      - name: Install workspace dependencies
+        run: npm ci
+      - name: Build unsigned desktop package
+        shell: bash
+        run: |
+          if ! npm run ${{ matrix.script }} --workspace=@idcp/desktop > /tmp/desktop-package.log 2>&1; then
+            grep -Ei 'error:|ERR!|exception|not found|cannot|could not|failed|denied' /tmp/desktop-package.log | tail -n 40 | while IFS= read -r line; do echo "::error::${line//%/%25}"; done || true
+            tail -n 30 /tmp/desktop-package.log | while IFS= read -r line; do echo "::error::${line//%/%25}"; done
+            exit 1
+          fi
+          tail -n 20 /tmp/desktop-package.log
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: desktop-package-${{ matrix.platform }}-log
+          path: /tmp/desktop-package.log
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        with:
+          name: idcp-desktop-${{ matrix.platform }}-unsigned
+          path: apps/desktop/release/*
+          if-no-files-found: error
+
   e2e:
     name: Browser end-to-end journeys
     runs-on: ubuntu-latest
@@ -188,11 +309,24 @@ jobs:
             docker compose --env-file "$env_file" down --volumes --remove-orphans
           }
           trap cleanup EXIT
-          if ! docker compose --env-file "$env_file" up --build --detach 2>&1 | tee /tmp/compose-build.log; then
-            docker compose --env-file "$env_file" logs --no-color > /tmp/compose-services.log 2>&1 || true
-            echo '::error::Compose startup failed; bounded build/service diagnostics follow.'
-            tail -n 12 /tmp/compose-build.log /tmp/compose-services.log | while IFS= read -r line; do
-              echo "::error::${line//%/%25}"
+          if ! docker compose --env-file "$env_file" build 2>&1 | tee /tmp/compose-build.log; then
+            echo '::error::Compose image build failed; bounded build diagnostics follow.'
+            tail -n 30 /tmp/compose-build.log | while IFS= read -r line; do echo "::error::${line//%/%25}"; done
+            exit 1
+          fi
+          if ! docker compose --env-file "$env_file" up --detach 2>&1 | tee /tmp/compose-start.log; then
+            docker compose --env-file "$env_file" ps --all > /tmp/compose-ps.log 2>&1 || true
+            docker compose --env-file "$env_file" logs --no-color --timestamps > /tmp/compose-services.log 2>&1 || true
+            docker ps -a --no-trunc > /tmp/docker-ps.log 2>&1 || true
+            docker inspect $(docker compose --env-file "$env_file" ps --all -q 2>/dev/null) \
+              --format '{{.Name}} status={{.State.Status}} exit={{.State.ExitCode}} error={{.State.Error}} oom={{.State.OOMKilled}}' \
+              > /tmp/container-state.log 2>&1 || true
+            echo '::error::Compose startup failed; bounded service state, logs and container details follow.'
+            for file in /tmp/compose-start.log /tmp/compose-ps.log /tmp/container-state.log /tmp/compose-services.log /tmp/docker-ps.log; do
+              tail -n 20 "$file" | while IFS= read -r line; do echo "::error::${line//%/%25}"; done
+            done
+            exit 1
+          fi
             done
             exit 1
           fi
