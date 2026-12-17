@@ -7,6 +7,7 @@ import { corsOrigins } from '../config';
 import { checkDatabaseHealth } from '../db/health';
 import type { Services } from '../services/container';
 import { createGuards } from './guards';
+import { createHttpMetrics } from './metrics';
 import { registerAuthRoutes } from './routes/auth-routes';
 import { registerPrivacyRoutes } from './routes/privacy-routes';
 import { registerLegalRoutes } from './routes/legal-routes';
@@ -35,6 +36,7 @@ export async function buildApp(services: Services): Promise<FastifyInstance> {
     trustProxy: services.config.TRUST_PROXY,
   });
 
+  const metrics = createHttpMetrics();
   const allowedOrigins = corsOrigins(services.config);
   await app.register(cors, {
     origin:
@@ -93,11 +95,18 @@ export async function buildApp(services: Services): Promise<FastifyInstance> {
    */
   app.addHook('onResponse', async (request, reply) => {
     const startedAt = (request as { startedAt?: number }).startedAt;
+    const durationMs = startedAt ? Date.now() - startedAt : 0;
+    metrics.observe({
+      method: request.method,
+      route: request.routeOptions.url ?? '[unmatched]',
+      status: reply.statusCode,
+      durationMs,
+    });
     services.logger.info('http request', {
       method: request.method,
       path: request.routeOptions.url ?? '[unmatched]',
       status: reply.statusCode,
-      durationMs: startedAt ? Date.now() - startedAt : undefined,
+      durationMs,
       requestId: request.id,
     });
   });
@@ -221,6 +230,14 @@ export async function buildApp(services: Services): Promise<FastifyInstance> {
       scope.addHook('onRequest', async (request) => {
         const key = request.headers['x-api-key'];
         if (typeof key === 'string' && key.length > 0) await guards.authenticate(request);
+      });
+      scope.get('/metrics', async (request, reply) => {
+        await guards.authenticate(request);
+        await guards.requireRole('admin')(request, reply);
+        return reply
+          .type('text/plain; version=0.0.4; charset=utf-8')
+          .header('cache-control', 'no-store')
+          .send(metrics.render());
       });
       registerAuthRoutes(scope, services, guards);
       registerPrivacyRoutes(scope, services, guards);
