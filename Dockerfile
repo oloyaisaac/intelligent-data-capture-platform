@@ -54,7 +54,8 @@ COPY --from=production-dependencies --chown=node:node /workspace/node_modules ./
 COPY --from=build --chown=node:node /workspace/apps/backend/dist ./dist
 COPY --chown=node:node legal/ ./legal/
 COPY --chown=root:root scripts/container-entrypoint.sh /usr/local/bin/idcp-entrypoint-node
-RUN chmod 0555 /usr/local/bin/idcp-entrypoint-node
+COPY --chown=root:root scripts/container-privdrop-entrypoint.sh /usr/local/bin/idcp-entrypoint
+RUN chmod 0555 /usr/local/bin/idcp-entrypoint /usr/local/bin/idcp-entrypoint-node
 
 # Connector children use a distinct UID/GID and may write only to their dedicated output volume.
 # The API keeps /data; mode 0700 prevents the connector identity from reading documents or SQLite,
@@ -68,12 +69,13 @@ RUN groupadd --system --gid 10001 idcp-connector \
   && chmod 0700 /connector-output
 VOLUME ["/data", "/connector-output"]
 
-# The API and one-shot migrations run as the unprivileged node identity.
-USER node
+# The API and one-shot migrations run as the unprivileged node identity after the root wrapper
+# retains only SETUID/SETGID for connector child isolation.
+USER root
 EXPOSE 4000
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
-  CMD node -e "fetch('http://127.0.0.1:' + process.env.PORT + '/api/v1/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
+  CMD /usr/local/bin/idcp-entrypoint node -e "fetch('http://127.0.0.1:' + process.env.PORT + '/api/v1/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
 
-ENTRYPOINT ["/usr/local/bin/idcp-entrypoint-node"]
+ENTRYPOINT ["/usr/local/bin/idcp-entrypoint"]
 CMD ["node", "dist/server.js"]

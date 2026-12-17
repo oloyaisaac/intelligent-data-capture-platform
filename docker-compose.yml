@@ -73,10 +73,12 @@ services:
       - /tmp:rw,noexec,nosuid,size=1g,mode=1777
     cap_drop:
       - ALL
-    # The non-root API needs only these capabilities to launch isolated connector children as UID/GID 10001.
+    # The root entrypoint needs SETPCAP to preserve only SETUID/SETGID across its drop to `node`.
+    # It removes SETPCAP from the bounding set before starting the API.
     cap_add:
       - SETUID
       - SETGID
+      - SETPCAP
     security_opt:
       - no-new-privileges:true
     pids_limit: 256

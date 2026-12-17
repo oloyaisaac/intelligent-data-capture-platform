@@ -97,10 +97,11 @@ SQLite writers are not a supported topology.
 **Single-host PostgreSQL Compose path.** `docker-compose.yml` configures one API/worker container,
 PostgreSQL 16, a one-shot migration service, and a persistent filesystem document volume. The
 image includes Tesseract English data for the default local OCR provider. Connector children run as
-UID/GID 10001, not as the API's `node` user. The image runs both the API and one-shot migrations as
-`node`; Compose drops all capabilities and grants only `SETUID`/`SETGID` to the API for its isolated
-connector child launcher (the migration service receives no extra capabilities). The child loses
-those capabilities on its uid switch. The image mounts a separate `/connector-output`
+UID/GID 10001, not as the API's `node` user. A root bootstrap uses `setpriv` to drop the API to
+`node`, retaining only ambient `SETUID`/`SETGID` for the connector child launcher; Compose grants
+`SETPCAP` only for that bootstrap, which removes it from the capability bounding set before API
+startup. All capabilities are dropped from migrations; the child loses `SETUID`/`SETGID` on its uid
+switch. The image mounts a separate `/connector-output`
 volume, and keeps `/data` mode 0700 and inaccessible to the connector UID (even if supplementary groups are inherited). A startup entrypoint reapplies this mode after mounting persistent storage and fails closed if the API user cannot enforce it. The Compose smoke test checks that CSV
 connectors can write only to that output volume and cannot create paths under `/data`. The cited CI
 built and smoke-tested this path; it is not a production deployment or evidence of OCR quality. The
