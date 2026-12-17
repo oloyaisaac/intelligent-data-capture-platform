@@ -114,8 +114,12 @@ jobs:
             test -x "$ANDROID_HOME/emulator/emulator"
             adb="$ANDROID_HOME/platform-tools/adb"
             test -x "$adb"
-            echo no | "$avdmanager" create avd -n idcp-ci -k 'system-images;android-35;google_apis;x86_64' --device pixel_2
-            "$ANDROID_HOME/emulator/emulator" -avd idcp-ci -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect > /tmp/android-emulator-runtime.log 2>&1 &
+            export ANDROID_AVD_HOME="$HOME/.android/avd"
+            mkdir -p "$ANDROID_AVD_HOME"
+            timeout 180 "$avdmanager" create avd --force -n idcp-ci -k 'system-images;android-35;google_apis;x86_64' --device pixel_2 <<< 'no'
+            "$avdmanager" list avd
+            "$ANDROID_HOME/emulator/emulator" -list-avds | grep -qx idcp-ci
+            "$ANDROID_HOME/emulator/emulator" -avd idcp-ci -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > /tmp/android-emulator-runtime.log 2>&1 &
             timeout 180 "$adb" wait-for-device
             for attempt in $(seq 1 60); do
               if [ "$(timeout 30 "$adb" shell getprop sys.boot_completed 2>/dev/null | xargs)" = '1' ]; then break; fi
