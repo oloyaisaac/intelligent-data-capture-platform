@@ -50,6 +50,11 @@ expect(
   'Electron must be a declared build dependency; electron-builder alone cannot produce a runnable app',
 );
 expect(
+  typeof pkg.devDependencies?.electron === 'string' &&
+    /^\d+\.\d+\.\d+$/.test(pkg.devDependencies.electron),
+  'Electron must be pinned to an exact version for reproducible native packaging',
+);
+expect(
   typeof pkg.devDependencies?.['electron-builder'] === 'string',
   'electron-builder must be a declared dependency so packaging is reproducible',
 );

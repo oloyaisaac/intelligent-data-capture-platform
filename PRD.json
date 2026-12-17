@@ -431,7 +431,7 @@
       "verification": {
         "evidence": ["apps/mobile/src/App.tsx", "apps/mobile/test/mobile.test.ts"],
         "notVerified": [
-          "The app is not built or launched on an Android or iOS simulator in CI. The pure modules and screens are tested in Jest; a native build is a manual step."
+          "Android Gradle and iOS Xcode project scaffolds and CI compile jobs are checked in; the simulator/debug builds are not considered verified until those jobs pass. No physical-device acceptance, signed release build, or store submission is evidenced."
         ]
       }
     },
@@ -711,7 +711,7 @@
           "scripts/validate-packaging.mjs"
         ],
         "notVerified": [
-          "Packaged builds are not produced here: the shell, IPC allow-list and keychain storage are tested against a stand-in Electron and the packaging configuration is validated statically (DEC-022). \"Launches on all three platforms\" is a release-checklist item."
+          "CI is configured to build unsigned Windows, macOS, and Linux packages; those jobs must pass before treating packaging as verified. No packaged-runtime launch acceptance, production code signing, macOS notarization, or functioning update feed is evidenced."
         ]
       }
     },

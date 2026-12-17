@@ -75,6 +75,78 @@ jobs:
       - name: Build renderer
         run: npm run build --workspace @idcp/desktop
 
+  mobile-android:
+    name: Android debug build (React Native)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.x'
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+      - uses: android-actions/setup-android@v3
+      - name: Install workspace dependencies
+        run: npm ci
+      - name: Compile Android debug app
+        run: npm run android:debug --workspace=@idcp/mobile
+
+  mobile-ios:
+    name: iOS simulator build (React Native)
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.x'
+          cache: npm
+      - name: Install workspace dependencies
+        run: npm ci
+      - name: Install CocoaPods dependencies
+        run: pod install --project-directory=apps/mobile/ios
+      - name: Compile iOS simulator app
+        run: npm run ios:simulator --workspace=@idcp/mobile
+
+  desktop-packages:
+    name: Desktop package (${{ matrix.platform }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux
+            runner: ubuntu-latest
+            script: package:linux
+          - platform: windows
+            runner: windows-latest
+            script: package:win
+          - platform: macos
+            runner: macos-15
+            script: package:mac
+    env:
+      API_BASE_URL: https://api.example.invalid/api/v1
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.x'
+          cache: npm
+      - name: Install workspace dependencies
+        run: npm ci
+      - name: Build unsigned desktop package
+        shell: bash
+        run: npm run ${{ matrix.script }} --workspace=@idcp/desktop
+      - uses: actions/upload-artifact@v4
+        with:
+          name: idcp-desktop-${{ matrix.platform }}-unsigned
+          path: apps/desktop/release/*
+          if-no-files-found: error
+
   e2e:
     name: Browser end-to-end journeys
     runs-on: ubuntu-latest
