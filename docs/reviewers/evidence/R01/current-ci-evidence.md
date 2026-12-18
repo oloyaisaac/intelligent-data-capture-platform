@@ -24,8 +24,12 @@
 - **Android:** `Compile Android debug app` passed. The `Install and launch on Android emulator` action failed, and the app install/launch step was skipped. The actual emulator failure message could not be retrieved: `gh run view --log-failed` and artifact download returned EOF. This is a runtime-smoke failure, not a compile failure; root cause is unknown and remains with the mobile specialist.
 - **Passed:** Compose smoke, browser E2E, PostgreSQL and MySQL integration, iOS simulator, Linux/macOS/Windows desktop packages, no-secrets scan, and CodeRabbit. These are CI checks for the stated commit, not production or physical-device evidence.
 
-## PR #76 validation rerun
+## PR #76 validation
 
-The formatting correction was pushed in PR #76 at head `7b9372f20f639d9d1e7ccca810aaed801f2358e3`. CI run [`50361527000`](https://github.com/oloyaisaac/intelligent-data-capture-platform/actions/runs/50361527000) subsequently passed Verify, browser E2E, PostgreSQL and MySQL integration, Compose smoke, Linux and Windows desktop packages, and no-secrets scanning. At the latest status check, Android, iOS simulator and macOS package jobs were still pending; do not report the whole run as complete. Compose job `155364542200` passed, providing current-source privilege-boundary evidence within the smoke's narrow scope.
+The formatting correction was pushed in PR #76. At head `9d3a0334bdd24bec4a014a12912bee6f1cf9d65b`, CI run [`50362897157`](https://github.com/oloyaisaac/intelligent-data-capture-platform/actions/runs/50362897157) passed Verify (all its checks, including format, unit tests and renderer build), browser E2E, PostgreSQL/MySQL integration, Compose smoke, iOS simulator, Linux/macOS/Windows desktop packages, no-secrets scanning, and CodeRabbit. **Android failed again**: debug compilation passed, the emulator boot action failed, and app installation/launch was skipped. Job/artifact logs returned EOF, so the cause is not confirmed.
 
-The merge of PR #75 does not clear R01 gates. P6/P8 remain partial, P12 remains false, and independent G1/G8 decisions remain outstanding. The remote Verify pass confirms the formatting fix; Android runtime validation and remaining pending jobs still need their own outcomes.
+Inspection identified a configuration mismatch worth correcting: the SDK setup installed Android API 35 `google_apis` while the emulator action requested API 34 `default`. CI now uses API 35 `google_apis` and captures `adb`/emulator diagnostics after a boot failure. This alignment is a testable hypothesis, not a proven root-cause fix. The rerun on the updated workflow must pass before merge; do not treat it as an approval or waiver.
+
+The PR #76 Compose job `155369460088` passed on the same source tree, providing narrow evidence for the connector UID/filesystem boundary: allowed CSV output and denied `/data` access. It does not test network egress, signals, resource exhaustion, arbitrary third-party connectors, or data intentionally passed to a connector.
+
+PR #75's merge and the PR #76 CI results do not clear R01 gates. P6/P8 remain partial, P12 remains false, and independent G1/G8 decisions remain outstanding.
