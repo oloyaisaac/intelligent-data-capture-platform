@@ -86,6 +86,7 @@ export interface DocumentTransactionRepositories {
 }
 
 export interface DocumentServiceRepositories {
+  pages: Pick<DocumentPagesRepository, 'findByDocumentAndPage'>;
   documents: Pick<
     DocumentsRepository,
     | 'findById'
@@ -103,6 +104,7 @@ export interface DocumentServiceRepositories {
 }
 
 export class DocumentService {
+  private readonly pages: DocumentServiceRepositories['pages'];
   private readonly documents: DocumentServiceRepositories['documents'];
   private readonly extractions: DocumentServiceRepositories['extractions'];
   private readonly jobs: DocumentServiceRepositories['jobs'];
@@ -116,6 +118,7 @@ export class DocumentService {
     private readonly hub: RealtimeHub,
     private readonly logger: Logger,
   ) {
+    this.pages = repositories.pages;
     this.documents = repositories.documents;
     this.extractions = repositories.extractions;
     this.jobs = repositories.jobs;
@@ -373,6 +376,22 @@ export class DocumentService {
   }
 
   /** Current extraction: the UDM plus its flattened fields for the review UI. */
+  async getPageFile(
+    actor: AuthenticatedActor,
+    id: string,
+    pageNumber: number,
+  ): Promise<{ buffer: Buffer; mimeType: string }> {
+    if (!Number.isSafeInteger(pageNumber) || pageNumber < 1) {
+      throw new AppError('NOT_FOUND', 'Document page not found.');
+    }
+    const document = await this.documents.findById(actor.organisationId, id);
+    if (!document || document.deleted_at) throw new AppError('NOT_FOUND', 'Document not found.');
+    const page = await this.pages.findByDocumentAndPage(id, pageNumber);
+    if (!page) throw new AppError('NOT_FOUND', 'Document page not found.');
+    const buffer = await this.storage.get(page.storage_key);
+    return { buffer, mimeType: sniffMimeType(buffer) ?? 'application/octet-stream' };
+  }
+
   async getResult(actor: AuthenticatedActor, id: string) {
     const document = await this.documents.findById(actor.organisationId, id);
     if (!document || document.deleted_at) throw new AppError('NOT_FOUND', 'Document not found.');

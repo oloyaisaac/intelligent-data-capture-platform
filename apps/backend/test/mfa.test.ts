@@ -100,6 +100,57 @@ describe('multi-factor authentication', () => {
     expect(wrong.statusCode).toBe(422);
   });
 
+  it('enforces an organisation MFA policy against disable, unprotected invites, and stale invitations', async () => {
+    const owner = await registerAccount(harness, { email: 'mfa-policy-owner@example.com' });
+    const enabledTooEarly = await harness.api.json('PATCH', '/api/v1/organisation', {
+      token: owner.accessToken,
+      body: { requireMfa: true },
+    });
+    expect(enabledTooEarly.statusCode).toBe(409);
+
+    const { secret } = await enrol(owner);
+    const enabled = await harness.api.json('PATCH', '/api/v1/organisation', {
+      token: owner.accessToken,
+      body: { requireMfa: true },
+    });
+    expect(enabled.statusCode).toBe(200);
+    expect(enabled.json<{ requireMfa: boolean }>().requireMfa).toBe(true);
+
+    const disableOwner = await harness.api.json('POST', '/api/v1/auth/mfa/disable', {
+      token: owner.accessToken,
+      body: { password, code: totp(secret) },
+    });
+    expect(disableOwner.statusCode).toBe(409);
+
+    const unprotectedInvite = await harness.api.json('POST', '/api/v1/users/invite', {
+      token: owner.accessToken,
+      body: { email: 'no-mfa-yet@example.com', role: 'reviewer' },
+    });
+    expect(unprotectedInvite.statusCode).toBe(409);
+
+    const invitee = await registerAccount(harness, { email: 'mfa-invitee@example.com' });
+    const inviteeFactor = await enrol(invitee);
+    const created = await harness.api.json('POST', '/api/v1/users/invite', {
+      token: owner.accessToken,
+      body: { email: invitee.email, role: 'reviewer' },
+    });
+    expect(created.statusCode).toBe(202);
+    const invitation = created.json<{ invitation: { token: string } }>().invitation;
+
+    // If a factor is removed after invitation, acceptance re-checks the current organisation policy.
+    const disableBeforeAccept = await harness.api.json('POST', '/api/v1/auth/mfa/disable', {
+      token: invitee.accessToken,
+      body: { password, code: totp(inviteeFactor.secret) },
+    });
+    expect(disableBeforeAccept.statusCode).toBe(204);
+    const accept = await harness.api.json(
+      'POST',
+      `/api/v1/invitations/${invitation.token}/accept`,
+      { body: { password } },
+    );
+    expect(accept.statusCode).toBe(409);
+  });
+
   it('turns login into two steps once MFA is on', async () => {
     const account = await registerAccount(harness);
     const { secret } = await enrol(account);

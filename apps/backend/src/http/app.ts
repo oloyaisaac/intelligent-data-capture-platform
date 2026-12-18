@@ -7,7 +7,7 @@ import { corsOrigins } from '../config';
 import { checkDatabaseHealth } from '../db/health';
 import type { Services } from '../services/container';
 import { createGuards } from './guards';
-import { createHttpMetrics } from './metrics';
+import { createHttpMetrics, renderOperationalMetrics } from './metrics';
 import { registerAuthRoutes } from './routes/auth-routes';
 import { registerPrivacyRoutes } from './routes/privacy-routes';
 import { registerLegalRoutes } from './routes/legal-routes';
@@ -234,10 +234,11 @@ export async function buildApp(services: Services): Promise<FastifyInstance> {
       scope.get('/metrics', async (request, reply) => {
         await guards.authenticate(request);
         await guards.requireRole('admin')(request, reply);
+        const operational = renderOperationalMetrics(await services.metrics.snapshot());
         return reply
           .type('text/plain; version=0.0.4; charset=utf-8')
           .header('cache-control', 'no-store')
-          .send(metrics.render());
+          .send(`${metrics.render()}${operational}`);
       });
       registerAuthRoutes(scope, services, guards);
       registerPrivacyRoutes(scope, services, guards);

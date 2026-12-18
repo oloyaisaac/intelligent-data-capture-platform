@@ -4,7 +4,11 @@ const fs = require('node:fs');
 const cp = require('node:child_process');
 const ts = require('typescript');
 const files = cp
-  .execFileSync('git', ['ls-files', 'apps/backend/src'], { encoding: 'utf8' })
+  .execFileSync(
+    'git',
+    ['ls-files', '--cached', '--others', '--exclude-standard', 'apps/backend/src'],
+    { encoding: 'utf8' },
+  )
   .trim()
   .split('\n')
   .filter((file) => /\.(ts|tsx|js|jsx)$/.test(file));
@@ -53,7 +57,7 @@ process.stdout.write(
   [
     'R01 backend process-state candidate scan; source baseline ' +
       cp.execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(),
-    `Tracked backend src files: ${files.length}; candidates: ${result.length}`,
+    `Backend src files scanned (tracked plus non-ignored untracked): ${files.length}; candidates: ${result.length}`,
     'Module mutable/collection declarations and class fields mentioning selected collection, timer or promise types.',
     'Candidates may be constants, scoped adapters, test utilities, or runtime state; they require manual interpretation.',
     'Nested closures, plain scalar fields, caches in external packages, dynamic state, network/OS state and files outside backend src are not enumerated.',

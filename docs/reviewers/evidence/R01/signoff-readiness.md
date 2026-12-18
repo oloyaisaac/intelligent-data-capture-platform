@@ -43,23 +43,16 @@ sandbox against a local database, with transcripts. That is genuine execution of
 not execution against a production-like deployment by an independent party, and no honest reading of the
 statement should accept it as such.
 
-## 3. §13 and §14 are template examples, unfilled by anyone
+## 3. §13 and §14 follow-up
 
-Both sections still hold their single illustrative row (`Item ID | Blocker | …` with blank cells;
-`ARC-001` with blank cells).
+At the time this provenance note was first written, §13 and §14 contained only template rows. The current
+worktree has since been updated: §13 now records P6, P8 and P12 blockers with unassigned owners and
+explicit unblocking actions; §14 points to the canonical 55-ID register in `evidence/R01/findings.md`.
+The register validator confirms count/severity/handoff consistency, not finding validity or owner approval.
 
-- **§14** (findings register) is **superseded by `evidence/R01/findings.md`**, which carries 54 rows and 43
-  unique IDs. The brief's table was never populated; the evidence file is the register in use. This should
-  be stated wherever §14 is read, so the blank table is not mistaken for "no findings".
-- **§13** (blocked items) is genuinely empty and should be. Populating it requires the chair to name a
-  blocker, its unblocking action and an owner. Three candidates are evidenced and are listed here for the
-  chair, not written into §13:
-
-| Candidate blocker                                          | What unblocks it                                                    | Owner needed                   |
-| ---------------------------------------------------------- | ------------------------------------------------------------------- | ------------------------------ |
-| P6/P8 fail; no fencing and no enforced connector isolation | Implement fenced leases for P6; a container/seccomp boundary for P8 | Backend architecture + R15/R07 |
-| P12: 35 HIGH + 18 MEDIUM open, 54 rows unassigned          | Owners accept dated exceptions, or close them                       | Every routed reviewer          |
-| `archiver` chain has no non-breaking fix (ARC-066)         | Replace `exceljs`, or a dated exception + audit-level policy change | R07 (P1 clause), export owner  |
+The P6/P8 controls remain partial, and P12 remains false. “Unassigned” is intentional; no accountable owner
+or exception was fabricated. The previously listed ARC-066 dependency blocker is no longer current: the
+XLSX writer replacement is recorded as ARC-067 resolved, while ARC-066 is historical context.
 
 ## Why this file exists
 

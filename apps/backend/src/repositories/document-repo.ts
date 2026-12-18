@@ -362,6 +362,13 @@ export class DocumentPagesRepository {
     );
   }
 
+  findByDocumentAndPage(documentId: string, pageNumber: number): Promise<DocumentPageRow | null> {
+    return this.db.one<DocumentPageRow>(
+      'SELECT * FROM document_pages WHERE document_id = ? AND page_number = ?',
+      [documentId, pageNumber],
+    );
+  }
+
   async upsertOcr(
     documentId: string,
     pageNumber: number,

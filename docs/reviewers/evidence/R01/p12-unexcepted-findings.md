@@ -84,3 +84,7 @@ false on this baseline. I am **not** asserting that any particular finding is wr
 fix does not work, or that production data is safe. I have no access to production and no authority to
 accept risk. The gate decision, and any exception, belong to the named independent architect and the
 accountable owners.
+
+## Current-worktree register overlay
+
+The current register validator now reconciles **55 unique finding IDs** across the concise table and detailed sections, checks severity agreement against all completion-status rows, and verifies handoff coverage. It passes internally with 35 HIGH, 18 MEDIUM, 2 LOW, 0 CRITICAL. The project docs still contain no written, dated owner exception that would satisfy P12. Consequently P12 remains **false on the current register**. This register audit does not itself revalidate the truth/closure status of each finding against the changed source; that work must be done per finding, with operator/security/product owners involved where historical records, production behavior or a permitted exception is necessary.

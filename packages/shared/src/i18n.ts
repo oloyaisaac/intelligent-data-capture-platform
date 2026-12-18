@@ -386,6 +386,9 @@ const en = {
   'settings.renameOrganisation': 'Rename organisation',
   'settings.retentionDays': 'Retention (days)',
   'settings.retentionHint': '0 keeps documents until deleted by hand.',
+  'settings.requireMfa': 'Require MFA for this organisation',
+  'settings.requireMfaHint':
+    'All active members must enable MFA first. New invitees must already have MFA enabled before they can be invited.',
   'settings.save': 'Save',
   'settings.purgeNow': 'Run retention purge now',
   'settings.purgeComplete': 'Purge complete: {count} document(s) removed.',
@@ -1026,6 +1029,9 @@ const sw: Partial<Catalogue> = {
   'settings.renameOrganisation': 'Badilisha jina la taasisi',
   'settings.retentionDays': 'Uhifadhi (siku)',
   'settings.retentionHint': '0 huhifadhi nyaraka hadi zifutwe kwa mkono.',
+  'settings.requireMfa': 'Lazimisha MFA kwa shirika hili',
+  'settings.requireMfaHint':
+    'Wanachama wote wanaotumika lazima wawashe MFA kwanza. Wageni wapya lazima wawe na MFA kabla ya kualikwa.',
   'settings.save': 'Hifadhi',
   'settings.purgeNow': 'Endesha usafishaji wa uhifadhi sasa',
   'settings.purgeComplete': 'Usafishaji umekamilika: nyaraka {count} zimeondolewa.',
@@ -1713,6 +1719,9 @@ const fr: Partial<Catalogue> = {
   'settings.renameOrganisation': "Renommer l'organisation",
   'settings.retentionDays': 'Conservation (jours)',
   'settings.retentionHint': "0 conserve les documents jusqu'à suppression manuelle.",
+  'settings.requireMfa': "Exiger l'A2F pour cette organisation",
+  'settings.requireMfaHint':
+    "Tous les membres actifs doivent d'abord activer l'A2F. Les nouvelles personnes invitées doivent déjà l'avoir activée.",
   'settings.save': 'Enregistrer',
   'settings.purgeNow': 'Lancer la purge maintenant',
   'settings.purgeComplete': 'Purge terminée : {count} document(s) supprimé(s).',

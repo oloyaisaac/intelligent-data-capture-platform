@@ -1,12 +1,10 @@
 # R01 Software Architect — report
 
-**Baseline:** `9ec567c` (code tree identical on `main` at `67be7cb`; 0 non-document paths differ, so all
-evidence gathered at the baseline describes the merged tree — `baseline-equivalence.txt`).
+**Historical baseline:** `9ec567c` (code tree identical on `main` at `67be7cb`; 0 non-document paths differed at the time of that comparison — `baseline-equivalence.txt`). This report's original findings are an assessment of that baseline, not a complete review of the current changed worktree; see `current-checklist-revalidation.md` and `worktree-followup.md` for the later overlay.
 
 **Status of this report:** an **engineering assessment**, not a gate result. G1 and G8 are unsigned. No
 owner exception has been granted, no specialist has accepted a finding, and nothing here was observed in
-production. The brief's §13 (blocked items) is deliberately left empty: recording a failed condition
-there is the gate chair's act, not the reviewer's.
+production. §13 now records the P6/P8/P12 blockers with unassigned owners; §14 points to the canonical findings register. Neither update is a gate-chair or owner decision.
 
 ---
 
@@ -141,13 +139,7 @@ repositories, no cross-app imports, and a workspace graph where `shared` depends
 
 ## 6b. Sign-off readiness and provenance
 
-`signoff-readiness.md` records two identity problems in the artefacts rather than papering over them. The
-brief's `Reviewed commit: 43d384b` is **not a commit in this repository's history**; the evidence baseline is
-`9ec567c`, and source has not changed since (`git diff 9ec567c origin/main -- apps packages` is empty), so the
-evidence holds while the stated commit does not. §15's reviewer name and signature stay blank: every input to
-it is supplied here — G1 **Fail**, failed conditions P6/P8/P12, reviewed commit — but signing it would be a
-forged attestation, not a completed review. §14's blank table is superseded by `findings.md`; §13 is genuinely
-empty and lists its three candidate blockers for the chair.
+`signoff-readiness.md` records provenance issues in the original review artifacts. At the original assessment time, `43d384b` was not present in this clone and `9ec567c` was the evidence baseline; the statement that source matched `origin/main` applied only to that historical comparison. The current worktree has since changed and is not yet represented by a reviewable commit. §15's reviewer name and signature stay blank: only an independent architect can inspect the final commit and sign G1/G8. §13 now records P6/P8/P12 blockers with unassigned owners; §14 points to `findings.md` as the canonical detailed register.
 
 ## 7. What this review did not do
 

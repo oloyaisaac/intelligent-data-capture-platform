@@ -51,6 +51,13 @@ export interface PrivacyServiceRepositories {
     | 'auditForUser'
     | 'organisationsOwnedBy'
     | 'ownersForOrganisation'
+    | 'pagesForDocument'
+    | 'extractionsForUser'
+    | 'extractionFieldsForUser'
+    | 'reviewChangesForUser'
+    | 'sessionsForUser'
+    | 'devicesForUser'
+    | 'apiKeysForUser'
   >;
   erasureFiles: Pick<
     ErasureFilesRepository,
@@ -83,8 +90,39 @@ export class PrivacyService {
 
     const organisations = await this.privacy.organisationsForUser(actor.userId);
     const documents = await this.privacy.documentsForUser(actor.userId);
-    const reviews = await this.privacy.reviewsForUser(actor.userId);
-    const auditEntries = await this.privacy.auditForUser(actor.userId);
+    const [
+      pagesByDocument,
+      extractionRows,
+      extractionFields,
+      reviews,
+      reviewChanges,
+      sessions,
+      devices,
+      apiKeys,
+      auditEntries,
+    ] = await Promise.all([
+      Promise.all(
+        documents.map(
+          async (document) =>
+            [document.id, await this.privacy.pagesForDocument(document.id)] as const,
+        ),
+      ),
+      this.privacy.extractionsForUser(actor.userId),
+      this.privacy.extractionFieldsForUser(actor.userId),
+      this.privacy.reviewsForUser(actor.userId),
+      this.privacy.reviewChangesForUser(actor.userId),
+      this.privacy.sessionsForUser(actor.userId),
+      this.privacy.devicesForUser(actor.userId),
+      this.privacy.apiKeysForUser(actor.userId),
+      this.privacy.auditForUser(actor.userId),
+    ]);
+    const pages = new Map(pagesByDocument);
+    const fields = new Map<string, typeof extractionFields>();
+    for (const field of extractionFields) {
+      const list = fields.get(field.extraction_id) ?? [];
+      list.push(field);
+      fields.set(field.extraction_id, list);
+    }
 
     return {
       generatedAt: nowIso(),
@@ -96,7 +134,36 @@ export class PrivacyService {
         locale: user.locale,
         createdAt: user.created_at,
         lastLoginAt: user.last_login_at,
+        mfaEnabledAt: user.mfa_enabled_at,
       },
+      sessions: sessions.map((row) => ({
+        id: row.id,
+        userAgent: row.user_agent,
+        expiresAt: row.expires_at,
+        revokedAt: row.revoked_at,
+        createdAt: row.created_at,
+      })),
+      devices: devices.map((row) => ({
+        id: row.id,
+        organisationId: row.organisation_id,
+        name: row.name,
+        platform: row.platform,
+        appVersion: row.app_version,
+        lastSeenAt: row.last_seen_at,
+        revokedAt: row.revoked_at,
+        createdAt: row.created_at,
+      })),
+      apiKeys: apiKeys.map((row) => ({
+        id: row.id,
+        organisationId: row.organisation_id,
+        name: row.name,
+        prefix: row.key_prefix,
+        scopes: JSON.parse(row.scopes) as string[],
+        lastUsedAt: row.last_used_at,
+        revokedAt: row.revoked_at,
+        expiresAt: row.expires_at,
+        createdAt: row.created_at,
+      })),
       organisations: organisations.map((row) => ({
         id: row.id,
         name: row.name,
@@ -109,11 +176,52 @@ export class PrivacyService {
         mimeType: row.mime_type,
         status: row.status,
         createdAt: row.created_at,
+        fileUrl: `/api/v1/documents/${row.id}/file`,
+        pages: (pages.get(row.id) ?? []).map((page) => ({
+          pageNumber: page.page_number,
+          width: page.width,
+          height: page.height,
+          ocrText: page.ocr_text,
+          ocrWords: JSON.parse(page.ocr_words) as unknown,
+          fileUrl: `/api/v1/documents/${row.id}/pages/${page.page_number}/file`,
+        })),
+      })),
+      extractions: extractionRows.map((row) => ({
+        id: row.id,
+        documentId: row.document_id,
+        attempt: row.attempt,
+        provider: row.provider,
+        modelVersion: row.model_version,
+        confidence: row.confidence,
+        needsReview: row.needs_review === 1,
+        udm: JSON.parse(row.udm) as unknown,
+        createdAt: row.created_at,
+        fields: (fields.get(row.id) ?? []).map((field) => ({
+          path: field.field_path,
+          label: field.field_label,
+          value: field.value_text,
+          normalisedValue: field.value_normalised,
+          confidence: field.confidence,
+          pageNumber: field.page_number,
+          needsReview: field.needs_review === 1,
+        })),
       })),
       reviews: reviews.map((row) => ({
         id: row.id,
         documentId: row.document_id,
         status: row.status,
+        approvedUdm: row.approved_udm === null ? null : (JSON.parse(row.approved_udm) as unknown),
+        notes: row.notes,
+        completedAt: row.completed_at,
+        createdAt: row.created_at,
+      })),
+      reviewChanges: reviewChanges.map((row) => ({
+        reviewId: row.review_id,
+        fieldPath: row.field_path,
+        originalValue: row.original_value,
+        correctedValue: row.corrected_value,
+        originalConfidence: row.original_confidence,
+        changedBy: row.changed_by,
         createdAt: row.created_at,
       })),
       auditEntries: auditEntries.map((row) => ({
@@ -123,7 +231,8 @@ export class PrivacyService {
       })),
       notes: [
         'This file is generated on request and is not stored on the server.',
-        'Document images and extracted field values are not included: download them from the document list, or ask an administrator for an organisation-level export.',
+        'Document originals and page images are available from the fileUrl links using this account’s authenticated API session; links are relative to the API origin and are not public URLs.',
+        'All extraction attempts, structured values, normalised values, OCR text and OCR word data for documents uploaded by this account are included.',
         'Audit entries are capped at the 1,000 most recent actions by this account.',
       ],
     };

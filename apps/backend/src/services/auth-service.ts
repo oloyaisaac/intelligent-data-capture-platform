@@ -94,7 +94,7 @@ export interface AuthServiceRepositories {
   >;
   memberships: Pick<
     MembershipsRepository,
-    'create' | 'findActiveForOrganisation' | 'findForUser' | 'findId'
+    'create' | 'findActiveForOrganisation' | 'findForUser' | 'findId' | 'userRequiresMfa'
   >;
   sessions: Pick<
     SessionsRepository,
@@ -276,6 +276,13 @@ export class AuthService {
 
     const membership = await this.memberships.findForUser(user.id);
     if (!membership) throw generic;
+    const organisation = await this.orgs.findById(membership.organisation_id);
+    if (Number(organisation?.require_mfa ?? 0) === 1 && !user.mfa_enabled_at) {
+      throw new AppError(
+        'CONFLICT',
+        'Your organisation requires MFA. Contact an administrator to enable your second factor.',
+      );
+    }
 
     // The password was right; that is half of what MFA asks for (DEC-034). No tokens yet: a
     // challenge token proves *this* password check and expires in five minutes.
@@ -420,6 +427,9 @@ export class AuthService {
     if (!user || user.disabled_at) throw new AppError('UNAUTHENTICATED', 'Account not found.');
     if (!user.mfa_enabled_at)
       throw new AppError('CONFLICT', 'Two-factor authentication is not on.');
+    if (await this.memberships.userRequiresMfa(user.id)) {
+      throw new AppError('CONFLICT', 'Your organisation requires MFA, so you cannot disable it.');
+    }
     if (!user.password_hash || !(await this.hasher.verify(user.password_hash, password))) {
       throw new AppError('INVALID_CREDENTIALS', 'That password is not correct.');
     }
@@ -802,7 +812,15 @@ export class AuthService {
     invitedBy: string;
     organisationId: string;
   }): Promise<CreatedInvitation> {
+    const organisation = await this.orgs.findById(input.organisationId);
+    if (!organisation) throw new AppError('NOT_FOUND', 'Organisation not found.');
     const existing = await this.users.findByEmail(input.email);
+    if (Number(organisation.require_mfa ?? 0) === 1 && !existing?.mfa_enabled_at) {
+      throw new AppError(
+        'CONFLICT',
+        'This organisation requires MFA. The invitee must create an account and enable MFA before they can be invited.',
+      );
+    }
     const user =
       existing ??
       (await this.users.create({
@@ -895,6 +913,14 @@ export class AuthService {
 
     const initialUser = await this.users.findById(invitation.user_id);
     if (!initialUser || initialUser.disabled_at) throw invalid;
+    const organisation = await this.orgs.findById(invitation.organisation_id);
+    if (!organisation) throw invalid;
+    if (Number(organisation.require_mfa ?? 0) === 1 && !initialUser.mfa_enabled_at) {
+      throw new AppError(
+        'CONFLICT',
+        'This organisation requires MFA. Enable MFA before accepting the invitation.',
+      );
+    }
     if (
       initialUser.password_hash &&
       !(await this.hasher.verify(initialUser.password_hash, input.password))

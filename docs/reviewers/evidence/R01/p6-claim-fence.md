@@ -93,3 +93,7 @@ process/timing style of the existing subprocess tests — they spawn Node childr
 timeouts — and there are known flakes in that family noted elsewhere in this project. I have not proven
 that, and the record should not imply I have. Anyone re-running this should capture the `Tests` step log
 first, because without it the failure is unattributable.
+
+## Current-worktree revalidation overlay
+
+The latest complete local run after the claim-fence and related worktree changes passed **141 suites / 1,106 tests, with 5 suites / 42 tests skipped** (`working-tree-jest.log`). `worker-claim-fence.test.ts` includes the same-attempt foreign-token rejection and fenced document publication scenarios described above. This improves local regression evidence but does not prove exactly-once remote OCR, external storage/database atomicity, production PostgreSQL race semantics, or operator recovery in a deployed topology. P6 therefore remains **partial, not passed**.

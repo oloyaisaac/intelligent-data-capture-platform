@@ -22,6 +22,7 @@ export class OrganisationsRepository {
       retention_days: 90,
       ai_provider: 'local',
       learning_opt_in: 0,
+      require_mfa: 0,
       settings: '{}',
       created_at: nowIso(),
       updated_at: nowIso(),
@@ -69,7 +70,10 @@ export class OrganisationsRepository {
   async update(
     id: string,
     patch: Partial<
-      Pick<OrganisationRow, 'name' | 'retention_days' | 'ai_provider' | 'plan' | 'learning_opt_in'>
+      Pick<
+        OrganisationRow,
+        'name' | 'retention_days' | 'ai_provider' | 'plan' | 'learning_opt_in' | 'require_mfa'
+      >
     >,
   ): Promise<OrganisationRow | null> {
     const current = await this.findById(id);
@@ -77,13 +81,14 @@ export class OrganisationsRepository {
     const next = { ...current, ...patch, updated_at: nowIso() };
     await this.db.execute(
       `UPDATE organisations SET name = ?, plan = ?, retention_days = ?, ai_provider = ?,
-        learning_opt_in = ?, updated_at = ? WHERE id = ?`,
+        learning_opt_in = ?, require_mfa = ?, updated_at = ? WHERE id = ?`,
       [
         next.name,
         next.plan,
         next.retention_days,
         next.ai_provider,
         next.learning_opt_in,
+        next.require_mfa,
         next.updated_at,
         id,
       ],
@@ -393,6 +398,26 @@ export class MembershipsRepository {
       'UPDATE memberships SET accepted_at = ?, updated_at = ? WHERE organisation_id = ? AND user_id = ?',
       [acceptedAt, updatedAt, organisationId, userId],
     );
+  }
+
+  async countMembersWithoutMfa(organisationId: string): Promise<number> {
+    const row = await this.db.one<{ count: number | string }>(
+      `SELECT COUNT(*) AS count FROM memberships m JOIN users u ON u.id = m.user_id
+        WHERE m.organisation_id = ? AND m.accepted_at IS NOT NULL AND u.disabled_at IS NULL
+          AND u.mfa_enabled_at IS NULL`,
+      [organisationId],
+    );
+    return Number(row?.count ?? 0);
+  }
+
+  async userRequiresMfa(userId: string): Promise<boolean> {
+    const row = await this.db.one<{ required: number | boolean }>(
+      `SELECT MAX(o.require_mfa) AS required FROM memberships m
+         JOIN organisations o ON o.id = m.organisation_id
+        WHERE m.user_id = ? AND m.accepted_at IS NOT NULL`,
+      [userId],
+    );
+    return row?.required === true || Number(row?.required ?? 0) === 1;
   }
 
   findForUser(userId: string): Promise<MembershipRow | null> {

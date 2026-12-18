@@ -50,7 +50,16 @@ describe('privacy: export and erasure', () => {
       generatedAt: string;
       account: { email: string; displayName: string };
       organisations: Array<{ role: string }>;
-      documents: Array<{ id: string; documentType: string }>;
+      documents: Array<{
+        id: string;
+        documentType: string;
+        fileUrl: string;
+        pages: Array<{ pageNumber: number; fileUrl: string; ocrText: string | null }>;
+      }>;
+      extractions: Array<{
+        documentId: string;
+        fields: Array<{ path: string; value: string | null }>;
+      }>;
       auditEntries: Array<{ action: string }>;
       notes: string[];
     }
@@ -65,8 +74,170 @@ describe('privacy: export and erasure', () => {
     expect(body.account.email).toBe('export-me@example.com');
     expect(body.organisations[0].role).toBe('owner');
     expect(body.documents.map((entry) => entry.id)).toEqual([document.id]);
+    expect(body.documents[0]?.fileUrl).toBe(`/api/v1/documents/${document.id}/file`);
+    expect(body.documents[0]?.pages).toHaveLength(1);
+    expect(body.documents[0]?.pages[0]?.fileUrl).toBe(
+      `/api/v1/documents/${document.id}/pages/1/file`,
+    );
+    const file = await harness.api.download(body.documents[0]!.fileUrl, account.accessToken);
+    expect(file.statusCode).toBe(200);
+    const stored = await harness.db.one<{ storage_key: string }>(
+      'SELECT storage_key FROM documents WHERE id = ?',
+      [document.id],
+    );
+    expect(file.buffer()).toEqual(await harness.storage.get(stored!.storage_key));
+    const page = await harness.api.download(
+      body.documents[0]!.pages[0]!.fileUrl,
+      account.accessToken,
+    );
+    expect(page.statusCode).toBe(200);
+    expect(page.buffer()).toEqual(file.buffer());
     expect(body.auditEntries.some((entry) => entry.action === 'auth.register')).toBe(true);
     expect(body.notes.length).toBeGreaterThan(0);
+  });
+
+  it('exports every extraction attempt and its raw and normalised field values', async () => {
+    const account = await registerAccount(harness, { email: 'export-fields@example.com' });
+    const document = await uploadAs(account);
+    const extractionId = `extraction-${document.id}`;
+    await harness.db.execute(
+      `INSERT INTO extractions
+        (id, document_id, organisation_id, attempt, udm, udm_version, provider, model_version,
+         confidence, needs_review, latency_ms, cost_micros, created_at)
+       VALUES (?, ?, ?, 1, ?, '1', 'test-provider', 'v1', 0.75, 1, 12, 0, ?)`,
+      [
+        extractionId,
+        document.id,
+        account.organisationId,
+        JSON.stringify({ invoiceNumber: 'INV-7' }),
+        new Date().toISOString(),
+      ],
+    );
+    await harness.db.execute(
+      `INSERT INTO extraction_fields
+        (id, extraction_id, field_path, field_label, value_text, value_normalised,
+         confidence, bbox, page_number, needs_review, created_at)
+       VALUES (?, ?, 'invoice.number', 'Invoice number', 'INV-7', 'inv-7', 0.75, NULL, 1, 1, ?)`,
+      [`field-${document.id}`, extractionId, new Date().toISOString()],
+    );
+
+    const response = await harness.api.get('/api/v1/me/export', account.accessToken);
+    expect(response.statusCode).toBe(200);
+    expect(
+      response.json<{
+        extractions: Array<{
+          documentId: string;
+          udm: unknown;
+          fields: Array<{ path: string; value: string | null; normalisedValue: string | null }>;
+        }>;
+      }>().extractions,
+    ).toEqual([
+      expect.objectContaining({
+        documentId: document.id,
+        udm: { invoiceNumber: 'INV-7' },
+        fields: [
+          expect.objectContaining({
+            path: 'invoice.number',
+            value: 'INV-7',
+            normalisedValue: 'inv-7',
+          }),
+        ],
+      }),
+    ]);
+  });
+
+  it('exports review notes, approved UDM, and field correction history', async () => {
+    const account = await registerAccount(harness, { email: 'export-reviews@example.com' });
+    const document = await uploadAs(account);
+    const reviewId = `review-${document.id}`;
+    await harness.db.execute(
+      `INSERT INTO reviews
+        (id, organisation_id, document_id, extraction_id, reviewer_id, status, approved_udm,
+         notes, completed_at, created_at, updated_at)
+       VALUES (?, ?, ?, 'extraction-id', ?, 'approved', ?, 'Verified by operator', ?, ?, ?)`,
+      [
+        reviewId,
+        account.organisationId,
+        document.id,
+        account.userId,
+        JSON.stringify({ total: 15 }),
+        new Date().toISOString(),
+        new Date().toISOString(),
+        new Date().toISOString(),
+      ],
+    );
+    await harness.db.execute(
+      `INSERT INTO review_changes
+        (id, review_id, field_path, original_value, corrected_value, original_confidence, changed_by, created_at)
+       VALUES (?, ?, 'total', '12', '15', 0.6, ?, ?)`,
+      [`change-${document.id}`, reviewId, account.userId, new Date().toISOString()],
+    );
+
+    const response = await harness.api.get('/api/v1/me/export', account.accessToken);
+    expect(response.statusCode).toBe(200);
+    expect(
+      response.json<{
+        reviews: Array<{ approvedUdm: unknown; notes: string | null }>;
+        reviewChanges: Array<{ originalValue: string | null; correctedValue: string | null }>;
+      }>(),
+    ).toMatchObject({
+      reviews: [
+        expect.objectContaining({ approvedUdm: { total: 15 }, notes: 'Verified by operator' }),
+      ],
+      reviewChanges: [expect.objectContaining({ originalValue: '12', correctedValue: '15' })],
+    });
+  });
+
+  it('exports account security metadata without session tokens or credential hashes', async () => {
+    const account = await registerAccount(harness, { email: 'export-security@example.com' });
+    const now = new Date().toISOString();
+    await harness.db.execute(
+      `INSERT INTO sessions (id, user_id, refresh_token_hash, organisation_id, user_agent, ip_hash, expires_at, created_at)
+       VALUES (?, ?, ?, ?, 'Test browser', 'ip-hash-secret', ?, ?)`,
+      [
+        `session-${account.userId}`,
+        account.userId,
+        'refresh-hash-secret',
+        account.organisationId,
+        now,
+        now,
+      ],
+    );
+    await harness.db.execute(
+      `INSERT INTO devices (id, organisation_id, user_id, name, platform, app_version, credential_hash, last_seen_at, created_at, updated_at)
+       VALUES (?, ?, ?, 'Test phone', 'android', '1.2.3', 'device-hash-secret', ?, ?, ?)`,
+      [`device-${account.userId}`, account.organisationId, account.userId, now, now, now],
+    );
+    await harness.db.execute(
+      `INSERT INTO api_keys (id, organisation_id, name, key_hash, key_prefix, scopes, created_by, created_at, expires_at)
+       VALUES (?, ?, 'Export key', 'api-key-hash-secret', 'idcp_abcd', '["documents:read"]', ?, ?, NULL)`,
+      [`key-${account.userId}`, account.organisationId, account.userId, now],
+    );
+
+    const response = await harness.api.get('/api/v1/me/export', account.accessToken);
+    expect(response.statusCode).toBe(200);
+    const body = response.body;
+    expect(
+      response.json<{
+        sessions: Array<{ userAgent: string | null }>;
+        devices: Array<{ name: string }>;
+        apiKeys: Array<{ name: string; scopes: string[] }>;
+      }>(),
+    ).toMatchObject({
+      sessions: expect.arrayContaining([expect.objectContaining({ userAgent: 'Test browser' })]),
+      devices: expect.arrayContaining([expect.objectContaining({ name: 'Test phone' })]),
+      apiKeys: expect.arrayContaining([
+        expect.objectContaining({ name: 'Export key', scopes: ['documents:read'] }),
+      ]),
+    });
+    for (const secret of [
+      'refresh-hash-secret',
+      'ip-hash-secret',
+      'device-hash-secret',
+      'api-key-hash-secret',
+    ]) {
+      expect(body).not.toContain(secret);
+    }
   });
 
   it('never includes another organisation documents', async () => {
