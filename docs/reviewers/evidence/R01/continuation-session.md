@@ -11,7 +11,7 @@ The R01 source and implementation work from PR #74 is already merged at `1b42d45
 - `npm run test:production-readiness` passed its four fail-closed behavior tests. `npm run test:extraction-benchmark` passed two utility tests; no representative extraction corpus was evaluated.
 - `npm run review:r01` passed register consistency: 55 unique findings (0 CRITICAL, 35 HIGH, 18 MEDIUM, 2 LOW), all routed, and 42 checklist rows. `git diff --check` passed. These do not establish independent approval or prove each finding's current validity.
 - Packaging configuration validation passed for Windows, macOS, and Linux targets.
-- The Playwright accessibility test is included in CI's E2E command, but its local execution was blocked because the Playwright Chromium binary is not installed in this workspace.
+- The Playwright accessibility test is included in CI's E2E command. The PR #75 E2E job passed; local rerun remained unavailable because this workspace has no Playwright Chromium binary.
 - `npm audit --omit=dev --audit-level=high` returned 0 production dependency vulnerabilities; full `npm ci` reported 32 audit findings (30 moderate, 1 high, 1 critical), including development/tooling dependencies.
 
 ## Corrected high-issue register entries
@@ -24,4 +24,5 @@ The R01 source and implementation work from PR #74 is already merged at `1b42d45
 - **P8 partial:** separate connector UID/GID and Compose filesystem boundaries are implemented. Docker is not installed in this workspace, so the current Compose boundary smoke was not run here; egress remains available and no full sandbox is claimed.
 - **P12 false:** the R01 finding register still contains 35 HIGH items and no authorized written/date exceptions. The independent architect must assess findings and any permitted exceptions.
 - **G1/G8 unsigned:** the independent architect and appropriate independent test/release authority must review the final evidence and record decisions. This agent cannot provide those attestations.
-- Historical PR #74 CI included a failed Android debug job; see `current-ci-evidence.md`. Log retrieval returned EOF, so its failure cause is unknown.
+- PR #75's CI had a formatting failure and an Android emulator launch-stage failure. The formatting problem was reproduced locally in `UNRESOLVED_ISSUES.md` and `current-ci-evidence.md`, fixed with Prettier, and the full local `npm run format:check` now passes. The Android debug APK compilation passed, but the emulator-run action failed and the app install/launch step was skipped; the failure details remain unavailable because the Actions logs/artifact endpoint returned EOF. See `current-ci-evidence.md`; remote CI has not yet rerun against this formatting fix.
+- Historical PR #74 CI also had an Android check failure; see `current-ci-evidence.md`.
