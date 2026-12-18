@@ -32,4 +32,8 @@ Inspection identified a configuration mismatch worth correcting: the SDK setup i
 
 The PR #76 Compose job `155369460088` passed on the same source tree, providing narrow evidence for the connector UID/filesystem boundary: allowed CSV output and denied `/data` access. It does not test network egress, signals, resource exhaustion, arbitrary third-party connectors, or data intentionally passed to a connector.
 
+## Emulator retry and bounded diagnostics
+
+On updated PR #76 head `5b27566ee007ec7682aed95afc62891466121aba`, the emulator action still failed after the debug APK compiled successfully. This falsifies the idea that the API-level/target mismatch alone explained the failure. The new diagnostics step itself remained in progress, so its unbounded `adb` commands could block the job and no root cause is available yet. Those diagnostic calls now have individual time limits; the next CI run must capture the artifact and complete emulator boot plus app install/launch before this check passes.
+
 PR #75's merge and the PR #76 CI results do not clear R01 gates. P6/P8 remain partial, P12 remains false, and independent G1/G8 decisions remain outstanding.

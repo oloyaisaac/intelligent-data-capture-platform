@@ -120,14 +120,14 @@ jobs:
         if: failure()
         run: |
           {
-            echo '--- adb devices ---'
-            adb devices -l || true
-            echo '--- emulator AVDs ---'
-            "$ANDROID_HOME/emulator/emulator" -list-avds || true
-            echo '--- emulator process ---'
-            pgrep -af 'emulator|qemu' || true
-            echo '--- recent device logcat ---'
-            adb logcat -d -t 200 || true
+            echo '--- adb devices (10s limit) ---'
+            timeout 10s adb devices -l || echo "adb devices failed or timed out (status $?)"
+            echo '--- emulator AVDs (10s limit) ---'
+            timeout 10s "$ANDROID_HOME/emulator/emulator" -list-avds || echo "emulator -list-avds failed or timed out (status $?)"
+            echo '--- emulator process (10s limit) ---'
+            timeout 10s pgrep -af 'emulator|qemu' || echo "process scan failed or timed out (status $?)"
+            echo '--- recent device logcat (15s limit) ---'
+            timeout 15s adb logcat -d -t 200 || echo "adb logcat failed or timed out (status $?)"
           } > /tmp/android-emulator-runtime.log 2>&1
           cat /tmp/android-emulator-runtime.log | tail -n 120
       - name: Install and launch IDCP on Android emulator
