@@ -24,4 +24,8 @@
 - **Android:** `Compile Android debug app` passed. The `Install and launch on Android emulator` action failed, and the app install/launch step was skipped. The actual emulator failure message could not be retrieved: `gh run view --log-failed` and artifact download returned EOF. This is a runtime-smoke failure, not a compile failure; root cause is unknown and remains with the mobile specialist.
 - **Passed:** Compose smoke, browser E2E, PostgreSQL and MySQL integration, iOS simulator, Linux/macOS/Windows desktop packages, no-secrets scan, and CodeRabbit. These are CI checks for the stated commit, not production or physical-device evidence.
 
-The merge of PR #75 does not clear R01 gates. P6/P8 remain partial, P12 remains false, and independent G1/G8 decisions remain outstanding. Current local formatting success is not a substitute for a rerun of the CI workflow.
+## PR #76 validation rerun
+
+The formatting correction was pushed in PR #76 at head `7b9372f20f639d9d1e7ccca810aaed801f2358e3`. CI run [`50361527000`](https://github.com/oloyaisaac/intelligent-data-capture-platform/actions/runs/50361527000) subsequently passed Verify, browser E2E, PostgreSQL and MySQL integration, Compose smoke, Linux and Windows desktop packages, and no-secrets scanning. At the latest status check, Android, iOS simulator and macOS package jobs were still pending; do not report the whole run as complete. Compose job `155364542200` passed, providing current-source privilege-boundary evidence within the smoke's narrow scope.
+
+The merge of PR #75 does not clear R01 gates. P6/P8 remain partial, P12 remains false, and independent G1/G8 decisions remain outstanding. The remote Verify pass confirms the formatting fix; Android runtime validation and remaining pending jobs still need their own outcomes.
