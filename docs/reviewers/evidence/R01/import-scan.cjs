@@ -8,7 +8,11 @@ const { builtinModules } = require('node:module');
 
 const root = process.cwd();
 const tracked = cp
-  .execFileSync('git', ['ls-files', 'apps/*/src/*', 'packages/*/src/*'], { encoding: 'utf8' })
+  .execFileSync(
+    'git',
+    ['ls-files', '--cached', '--others', '--exclude-standard', 'apps/*/src/*', 'packages/*/src/*'],
+    { encoding: 'utf8' },
+  )
   .trim()
   .split('\n')
   .filter((file) => /\.(ts|tsx|js|jsx)$/.test(file));
@@ -92,7 +96,7 @@ process.stdout.write(
   [
     'R01 static TS module-specifier review; base commit ' +
       cp.execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(),
-    `Tracked workspace src files: ${tracked.length}; literal specifiers: ${imports}`,
+    `Workspace source files scanned (tracked plus untracked, excluding ignored files): ${tracked.length}; literal specifiers: ${imports}`,
     'Uses TypeScript syntax tree and tsconfig.base.json resolution; nonliteral imports, native modules, test/config files, runtime resolution and correctness remain outside proof.',
     '',
     `Cross app/package-to-app resolved edges (${cross.length}):`,

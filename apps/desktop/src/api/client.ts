@@ -743,6 +743,7 @@ export class ApiClient {
     retentionDays?: number;
     aiProvider?: 'local' | 'cloud';
     learningOptIn?: boolean;
+    requireMfa?: boolean;
   }): Promise<Organisation> {
     return this.request('/organisation', { method: 'PATCH', body: input });
   }

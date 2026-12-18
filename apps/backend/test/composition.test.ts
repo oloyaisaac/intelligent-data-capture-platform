@@ -247,6 +247,7 @@ it('uses injected organisation repositories with tenant scope and role checks', 
         retention_days: 30,
         ai_provider: 'local',
         learning_opt_in: 0,
+        require_mfa: 0,
         created_at: '2026-01-01T00:00:00.000Z',
       }),
       update: jest.fn(),
@@ -255,6 +256,7 @@ it('uses injected organisation repositories with tenant scope and role checks', 
     memberships: {
       listForOrganisation: jest.fn().mockResolvedValue([]),
       countOwners: jest.fn(),
+      countMembersWithoutMfa: jest.fn().mockResolvedValue(0),
       updateRole: jest.fn(),
       remove: jest.fn(),
     },
@@ -501,6 +503,7 @@ it('uses injected connector repositories and scopes missing connector operations
 
 it('uses injected document repositories and rejects a document outside the actor organisation', async () => {
   const repositories: DocumentServiceRepositories = {
+    pages: { findByDocumentAndPage: jest.fn() },
     documents: {
       findById: jest.fn().mockResolvedValue(null),
       findByIdempotencyKey: jest.fn(),
@@ -592,6 +595,13 @@ it('uses injected privacy repositories and refuses erasure for a missing user', 
       auditForUser: jest.fn(),
       organisationsOwnedBy: jest.fn(),
       ownersForOrganisation: jest.fn(),
+      pagesForDocument: jest.fn(),
+      extractionsForUser: jest.fn(),
+      extractionFieldsForUser: jest.fn(),
+      reviewChangesForUser: jest.fn(),
+      sessionsForUser: jest.fn(),
+      devicesForUser: jest.fn(),
+      apiKeysForUser: jest.fn(),
     },
     erasureFiles: {
       listPending: jest.fn(),
@@ -655,6 +665,7 @@ it('registers using the injected transaction repositories, including token issua
       findActiveForOrganisation: jest.fn(),
       findForUser: jest.fn(),
       findId: jest.fn(),
+      userRequiresMfa: jest.fn().mockResolvedValue(false),
     },
     sessions: {
       create: jest.fn(),

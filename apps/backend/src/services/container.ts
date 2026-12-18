@@ -66,6 +66,8 @@ import { ReviewChangesRepository, ReviewsRepository } from '../repositories/revi
 import { BatchesRepository } from '../repositories/batch-repo';
 import { RemoteOcrBudgetRepository } from '../repositories/remote-ocr-budget-repo';
 import { WorkflowRunsRepository, WorkflowsRepository } from '../repositories/workflow-repo';
+import { MetricsRepository } from '../repositories/metrics-repo';
+import { MetricsService } from './metrics-service';
 
 export interface Services {
   config: Config;
@@ -94,6 +96,7 @@ export interface Services {
   worker: Worker;
   privacy: PrivacyService;
   maintenance: MaintenanceService;
+  metrics: MetricsService;
   authLimiter: AttemptLimiter;
   pairingLimiter: AttemptLimiter;
 }
@@ -222,6 +225,7 @@ export function buildServices(options: BuildServicesOptions): Services {
   );
   const documents = new DocumentService(
     {
+      pages: new DocumentPagesRepository(db),
       documents: new DocumentsRepository(db),
       extractions: new ExtractionsRepository(db),
       jobs: new JobsRepository(db),
@@ -414,6 +418,7 @@ export function buildServices(options: BuildServicesOptions): Services {
     storage,
     logger,
   );
+  const metrics = new MetricsService(new MetricsRepository(db));
 
   return {
     config,
@@ -442,6 +447,7 @@ export function buildServices(options: BuildServicesOptions): Services {
     worker,
     privacy,
     maintenance,
+    metrics,
     authLimiter: new AttemptLimiter(
       config.RATE_LIMIT_AUTH_PER_15_MIN,
       15 * 60 * 1000,

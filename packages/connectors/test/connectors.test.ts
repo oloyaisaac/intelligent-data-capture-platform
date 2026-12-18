@@ -309,6 +309,57 @@ describe('Google Sheets connector', () => {
     expect(JSON.parse(String(append?.body)).values).toEqual([['INV-1', 100]]);
   });
 
+  it('refreshes the OAuth access token through encrypted refresh credentials', async () => {
+    const calls: Array<{ url: string; authorization?: string; body?: string }> = [];
+    const fetchImpl = (async (url: string, init?: RequestInit) => {
+      const headers = new Headers(init?.headers);
+      calls.push({
+        url: String(url),
+        authorization: headers.get('authorization') ?? undefined,
+        body: typeof init?.body === 'string' ? init.body : undefined,
+      });
+      if (String(url) === 'https://oauth2.googleapis.com/token') {
+        return new Response(
+          JSON.stringify({ access_token: 'fresh-access-token', expires_in: 3600 }),
+          { status: 200 },
+        );
+      }
+      if (!init?.method || init.method === 'GET') {
+        return new Response(JSON.stringify({ values: [['InvoiceNumber']] }), { status: 200 });
+      }
+      return new Response('{}', { status: 200 });
+    }) as unknown as typeof fetch;
+
+    const result = await connector.create(
+      [{ values: { InvoiceNumber: 'INV-7' } }],
+      {
+        spreadsheetId: config.spreadsheetId,
+        sheetName: config.sheetName,
+        refreshToken: 'encrypted-refresh-value-at-rest',
+        clientId: 'oauth-client-id',
+        clientSecret: 'oauth-client-secret',
+      },
+      { ...context, fetchImpl },
+    );
+
+    expect(result.created).toBe(1);
+    expect(calls.filter((call) => call.url === 'https://oauth2.googleapis.com/token')).toHaveLength(
+      2,
+    );
+    expect(
+      calls
+        .filter((call) => call.url.includes('sheets.googleapis.com'))
+        .every((call) => call.authorization === 'Bearer fresh-access-token'),
+    ).toBe(true);
+    expect(calls[0]?.body).toContain('refresh_token=encrypted-refresh-value-at-rest');
+  });
+
+  it('rejects incomplete OAuth refresh credentials', () => {
+    expect(() =>
+      connector.validateConfig({ ...config, accessToken: undefined, refreshToken: 'r' }),
+    ).toThrow(/supplied together/i);
+  });
+
   it('explains an expired token instead of leaking the API response', async () => {
     const fetchImpl = (async () => new Response('{}', { status: 401 })) as unknown as typeof fetch;
     await expect(

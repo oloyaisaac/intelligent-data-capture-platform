@@ -42,3 +42,7 @@ using a test transport without a configured UID. It remains valid evidence that 
 production Compose is configured to use the separated identity. The CI Compose smoke test is the evidence
 for the deployed path. No claim is made that local Jest's same-user subprocess probe validates Linux
 container privilege separation.
+
+## Current-worktree revalidation overlay
+
+Current source still configures production child UID/GID separation and the Compose privilege/output-volume controls above. The current workspace has no `docker` executable, so the Compose smoke was **not** rerun against this worktree. A previously successful CI Compose smoke on a different remote revision is not evidence for the current local diff. The child still receives connector data/configuration and needs outbound destination access; no egress policy or network namespace was added. P8 remains **partial, not passed**. Current-worktree checklist status and command limits are in `current-checklist-revalidation.md`.

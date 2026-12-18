@@ -40,6 +40,9 @@
     "review:r01": "node docs/reviewers/evidence/R01/validate-register.mjs",
     "production:readiness": "node scripts/check-production-readiness.mjs",
     "deploy:production": "node scripts/deploy-compose-production.mjs",
+    "test:extraction-benchmark": "node --test scripts/evaluate-extraction-benchmark.test.mjs",
+    "acceptance:google-sheets": "npm --workspace @idcp/backend exec -- tsx ../../scripts/live-google-sheets-acceptance.mjs",
+    "evaluate:extraction": "node scripts/evaluate-extraction-benchmark.mjs",
     "test:production-readiness": "node --test scripts/check-production-readiness.test.mjs scripts/deploy-compose-production.test.mjs"
   },
   "devDependencies": {

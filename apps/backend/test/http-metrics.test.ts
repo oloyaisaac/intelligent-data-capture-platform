@@ -1,4 +1,4 @@
-import { createHttpMetrics } from '../src/http/metrics';
+import { createHttpMetrics, renderOperationalMetrics } from '../src/http/metrics';
 import { createHarness, registerAccount, type Harness, type TestAccount } from './helpers';
 
 describe('HTTP metrics', () => {
@@ -28,6 +28,23 @@ describe('HTTP metrics', () => {
     expect(rendered).toContain('method="OTHER",route="[unmatched]",status="500"} 1');
     expect(rendered).not.toContain('secret');
   });
+});
+
+it('renders bounded queue and extraction aggregates from database snapshots', () => {
+  const output = renderOperationalMetrics({
+    jobCounts: [
+      { status: 'queued', count: '3' },
+      { status: 'failed', count: 1 },
+      { status: 'organisation-123', count: 99 },
+    ],
+    extractionCount: '42',
+    averageExtractionLatencyMs: '17.5',
+  });
+  expect(output).toContain('idcp_jobs{status="queued"} 3');
+  expect(output).toContain('idcp_jobs{status="failed"} 1');
+  expect(output).toContain('idcp_extractions_persisted_total 42');
+  expect(output).toContain('idcp_extraction_latency_milliseconds_average 17.5');
+  expect(output).not.toContain('organisation-123');
 });
 
 describe('protected Prometheus endpoint', () => {

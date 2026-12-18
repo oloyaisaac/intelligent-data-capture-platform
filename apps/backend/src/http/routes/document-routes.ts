@@ -121,6 +121,21 @@ export function registerDocumentRoutes(
     return reply.send(buffer);
   });
 
+  app.get('/documents/:id/pages/:pageNumber/file', async (request, reply) => {
+    const actor = await guards.authenticate(request);
+    const params = request.params as { id: string; pageNumber: string };
+    const pageNumber = Number(params.pageNumber);
+    const { buffer, mimeType } = await services.documents.getPageFile(
+      actor,
+      guards.uuidParam(request),
+      pageNumber,
+    );
+    reply.header('content-type', mimeType);
+    reply.header('cache-control', 'private, no-store');
+    reply.header('x-content-type-options', 'nosniff');
+    return reply.send(buffer);
+  });
+
   app.get('/documents/:id/result', async (request) => {
     const actor = await guards.authenticate(request);
     return services.documents.getResult(actor, guards.uuidParam(request));

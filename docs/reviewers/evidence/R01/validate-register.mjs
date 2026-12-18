@@ -33,44 +33,55 @@ const status = read('completion-status.md');
 const handoffs = read('specialist-handoffs.md');
 const checklist = read('checklist-assessment.md');
 
-// --- 1. Finding IDs from section headings and from the header table ---------------------------
-// A finding section is `### ARC-nnn — SEVERITY: …`. Multi-ID headings (`### ARC-018 / ARC-026
-// update — …`) are revision notes, not findings, and must not be counted.
-const sectionIds = [
-  ...findings.matchAll(/^### (ARC-\d{3})\s*[—–-]+\s*(?:CRITICAL|HIGH|MEDIUM|LOW):/gm),
-].map((m) => m[1]);
-const uniqueIds = new Set(sectionIds);
+// --- 1. Finding IDs from register rows and detailed sections ----------------------------------
+// The first 11 findings are concise table entries; later findings have detailed sections. Multi-ID
+// update headings are revision notes and are intentionally not treated as additional findings.
+const tableRows = [
+  ...findings.matchAll(/^\| (ARC-\d{3}) \| (CRITICAL|HIGH|MEDIUM|LOW)\s*\|/gm),
+].map((match) => [match[1], match[2]]);
+const sectionRows = [
+  ...findings.matchAll(
+    /^### (ARC-\d{3})\s*[—–-]+\s*(?:(CRITICAL|HIGH|MEDIUM|LOW):|.*\((CRITICAL|HIGH|MEDIUM|LOW)\b)/gm,
+  ),
+].map((match) => [match[1], match[2] ?? match[3]]);
+const registerIds = new Set([...tableRows, ...sectionRows].map(([id]) => id));
+const duplicateTableIds = tableRows.map(([id]) => id).filter((id, i, all) => all.indexOf(id) !== i);
+const duplicateSectionIds = sectionRows
+  .map(([id]) => id)
+  .filter((id, i, all) => all.indexOf(id) !== i);
+if (duplicateTableIds.length > 0)
+  fail(`duplicate finding table rows: ${[...new Set(duplicateTableIds)].join(', ')}`);
+if (duplicateSectionIds.length > 0)
+  fail(`duplicate finding sections: ${[...new Set(duplicateSectionIds)].join(', ')}`);
 
-const duplicateSections = sectionIds.filter((id, i) => sectionIds.indexOf(id) !== i);
-if (duplicateSections.length > 0)
-  fail(`duplicate finding sections: ${duplicateSections.join(', ')}`);
-
-// --- 2/3. Routing -----------------------------------------------------------------------------
-const unrouted = [...uniqueIds].filter((id) => !handoffs.includes(id));
+// --- 2/3. Routing and completion-status coverage ----------------------------------------------
+const unrouted = [...registerIds].filter((id) => !handoffs.includes(id));
 if (unrouted.length > 0)
   fail(`findings missing from specialist-handoffs.md: ${unrouted.join(', ')}`);
 
-const statusRows = new Map(
-  [...status.matchAll(/^\| (ARC-\d{3}) (CRITICAL|HIGH|MEDIUM|LOW)\s*\|/gm)].map((m) => [
-    m[1],
-    m[2],
-  ]),
+const statusRowList = [...status.matchAll(/^\| (ARC-\d{3}) (CRITICAL|HIGH|MEDIUM|LOW)\s*\|/gm)].map(
+  (match) => [match[1], match[2]],
 );
-const unstatused = [...uniqueIds].filter((id) => !statusRows.has(id));
+const statusRows = new Map(statusRowList);
+const duplicateStatusIds = statusRowList
+  .map(([id]) => id)
+  .filter((id, i, all) => all.indexOf(id) !== i);
+if (duplicateStatusIds.length > 0)
+  fail(`duplicate completion-status rows: ${[...new Set(duplicateStatusIds)].join(', ')}`);
+const unstatused = [...registerIds].filter((id) => !statusRows.has(id));
+const unregistered = [...statusRows.keys()].filter((id) => !registerIds.has(id));
 if (unstatused.length > 0)
   fail(`findings missing a severity row in completion-status.md: ${unstatused.join(', ')}`);
+if (unregistered.length > 0)
+  fail(`completion-status findings missing from findings.md: ${unregistered.join(', ')}`);
 
 // --- 4. Severity agreement --------------------------------------------------------------------
 const severities = new Map();
-for (const [, id, severity] of findings.matchAll(
-  /^### (ARC-\d{3})\s*[—–-]+\s*(CRITICAL|HIGH|MEDIUM|LOW):/gm,
-)) {
+for (const [id, severity] of [...tableRows, ...sectionRows]) {
+  const prior = severities.get(id);
+  if (prior && prior !== severity)
+    fail(`${id} has inconsistent severity inside findings.md: ${prior} vs ${severity}`);
   severities.set(id, severity);
-}
-for (const [id, severity] of [
-  ...findings.matchAll(/^\| (ARC-\d{3}) \| (CRITICAL|HIGH|MEDIUM|LOW)\s*\|/gm),
-].map((m) => [m[1], m[2]])) {
-  if (!severities.has(id)) severities.set(id, severity);
 }
 const disagreements = [];
 for (const [id, severity] of severities) {
@@ -110,7 +121,9 @@ if (blank.length > 0)
 notes.push(
   `findings: ${total} (${counts.CRITICAL} CRITICAL, ${counts.HIGH} HIGH, ${counts.MEDIUM} MEDIUM, ${counts.LOW} LOW)`,
 );
-notes.push(`unique finding IDs: ${uniqueIds.size}; routed: ${uniqueIds.size - unrouted.length}`);
+notes.push(
+  `unique finding IDs: ${registerIds.size}; routed: ${registerIds.size - unrouted.length}`,
+);
 notes.push(`checklist rows: ${checklistRows.length}`);
 
 process.stdout.write(`${notes.join('\n')}\n`);

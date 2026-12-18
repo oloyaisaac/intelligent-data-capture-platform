@@ -273,11 +273,12 @@ no longer exist.
 
 - `GET /api/v1/health` — `200` with `dependencies.db: "ok"`, or `503` with `"error"`. Suitable for an
   uptime check and for a supervisor's readiness probe.
-- `GET /api/v1/metrics` — Prometheus text format with per-process HTTP request counters and
-  duration sums by route template, method and status. It requires an authenticated organisation
-  administrator; scrape with an appropriately scoped admin credential and protect the scrape path.
-  It intentionally omits tenant IDs, raw URLs and queue/document metrics. Counters reset on restart
-  and are per process.
+- `GET /api/v1/metrics` — Prometheus text format with per-process HTTP request counters/duration
+  sums, persisted job counts by fixed state, extraction row count, and average persisted extraction
+  latency. It requires an authenticated organisation administrator; scrape with an appropriately
+  scoped admin credential and protect the scrape path. It intentionally omits tenant IDs, raw URLs,
+  document IDs and provider labels. HTTP counters reset on restart; database aggregates reflect
+  retained rows.
 - Structured JSON logs on stdout (`time`, `level`, `message`, plus context). Redaction is based on
   context key names and is not comprehensive: arrays, error messages and arbitrary strings may
   contain sensitive data. Do not assume logs are secret- or document-free; control inputs and access
@@ -293,8 +294,9 @@ no longer exist.
 - Uptime check against `/api/v1/health`, alerting on `503`. `ops/prometheus/idcp-alerts.yml` contains
   starter Prometheus rules for an unavailable scrape target and sustained 5xx rate; an operator must
   configure a scrape target, alertmanager receiver, and verify delivery in the actual environment.
-- Queue depth and job failures are not yet exported as metrics; read them from the database
-  (`SELECT status, COUNT(*) FROM jobs GROUP BY status`) or from `job failed` log lines.
+- The metrics endpoint exposes persisted job counts and average extraction latency. It does not yet
+  provide p95/p99 latency, real-time in-flight queue depth, tenant/provider breakdowns or failure
+  reasons; inspect the database and `job failed` logs under approved access controls for diagnosis.
 - Log shipping and retention (30 days hot, 12 months archived) — logs are stdout only.
 - Storage monitoring on `STORAGE_PATH` and `SQLITE_PATH` disk usage; neither is reported by the app.
 - Certificate expiry monitoring, MFA on the host and the provider console, and access review.
@@ -345,7 +347,7 @@ individual reviewer tasks for current findings.
 | ---------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | No image publish/deploy job or IaC             | CI now builds and smoke-tests the Docker Compose stack, but no immutable image is published or deployed (§3)                                                                                                                                                            | Add tagged-image publishing and deployment automation after the hosting-provider decision                                                                |
 | Backup operations not automated                | SQLite backup/restore tooling requires stopped writers and manual execution; PostgreSQL and volume backups remain operator-managed (§5).                                                                                                                                | Schedule protected off-host backups and rehearse restores for each deployed driver.                                                                      |
-| Partial metrics and no verified alert delivery | `/api/v1/metrics` exports per-process HTTP counts and duration sums only; no queue, extraction, or p95 metrics. Prometheus alert rules are starter configuration, not evidence that paging works.                                                                       | Add queue/extraction metrics, configure a protected Prometheus scrape and Alertmanager receiver, then trigger and verify an alert.                       |
+| Partial metrics and no verified alert delivery | `/api/v1/metrics` exports HTTP counters, persisted job-state counts, extraction row count and average latency; no p95/p99 or in-flight queue metrics. Alert rules are starter configuration, not evidence that paging works.                                            | Add percentile/in-flight metrics, configure a protected Prometheus scrape and Alertmanager receiver, then trigger and verify an alert.                   |
 | Rate limiting is in-process memory             | Resets on restart and does not cover a second instance; `TRUST_PROXY` is right behind the documented proxy, and must be `false` if you expose the API directly (DEC-033)                                                                                                | Shared limiter when a queue/cache exists                                                                                                                 |
 | Development dependency advisories              | As of 2026-11-17, `npm audit` reports 6 moderate findings in the Electron packaging dependency chain via `minimatch` (GHSA-g3hv-75wg-m249). `npm audit --omit=dev` reports none and is gated in CI at moderate or above. Counts can change as advisories are published. | Monitor the full audit and upgrade or replace the packaging chain when a compatible fix is available; avoid untrusted glob patterns in packaging inputs. |
 | Signed installers not built                    | Desktop/mobile distribution is manual (§7)                                                                                                                                                                                                                              | Release workflow per platform (DEC-022)                                                                                                                  |

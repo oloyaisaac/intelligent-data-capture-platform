@@ -591,6 +591,13 @@ export const MIGRATIONS: Migration[] = [
       'CREATE INDEX idx_jobs_heartbeat ON jobs(status, heartbeat_at)',
     ],
   },
+  {
+    // Optional organisation policy: admins may enable only after every current member has MFA.
+    id: '019_organisation_mfa_policy',
+    sql: [
+      'ALTER TABLE organisations ADD COLUMN require_mfa INTEGER NOT NULL DEFAULT 0 CHECK (require_mfa IN (0, 1))',
+    ],
+  },
 ];
 
 export async function applyMigrations(db: Database): Promise<string[]> {

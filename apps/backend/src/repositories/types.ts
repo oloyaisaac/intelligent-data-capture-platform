@@ -15,6 +15,7 @@ export interface OrganisationRow {
   ai_provider: string;
   /** REV-002: corrections may only feed extraction improvements when this is 1. */
   learning_opt_in: number;
+  require_mfa: number;
   settings: string;
   created_at: string;
   updated_at: string;

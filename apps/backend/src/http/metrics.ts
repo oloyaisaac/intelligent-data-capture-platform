@@ -11,6 +11,35 @@ export interface HttpMetrics {
   render(): string;
 }
 
+import type { OperationalMetricsSnapshot } from '../repositories/metrics-repo';
+
+const JOB_STATUSES = ['queued', 'running', 'completed', 'failed'] as const;
+
+function finiteMetric(value: number | string | null): number {
+  if (value === null) return 0;
+  const parsed = typeof value === 'number' ? value : Number(value);
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
+}
+
+/** Database aggregates deliberately omit tenant, document, provider, and other unbounded labels. */
+export function renderOperationalMetrics(snapshot: OperationalMetricsSnapshot): string {
+  const counts = new Map(
+    snapshot.jobCounts.map(({ status, count }) => [status, finiteMetric(count)]),
+  );
+  const lines = [
+    '# HELP idcp_jobs Current persisted jobs by state.',
+    '# TYPE idcp_jobs gauge',
+    ...JOB_STATUSES.map((status) => `idcp_jobs{status="${status}"} ${counts.get(status) ?? 0}`),
+    '# HELP idcp_extractions_persisted_total Extraction rows currently retained in the database.',
+    '# TYPE idcp_extractions_persisted_total gauge',
+    `idcp_extractions_persisted_total ${finiteMetric(snapshot.extractionCount)}`,
+    '# HELP idcp_extraction_latency_milliseconds_average Average persisted extraction latency in milliseconds.',
+    '# TYPE idcp_extraction_latency_milliseconds_average gauge',
+    `idcp_extraction_latency_milliseconds_average ${finiteMetric(snapshot.averageExtractionLatencyMs)}`,
+  ];
+  return `${lines.join('\\n')}\\n`;
+}
+
 function label(value: string): string {
   return value.replaceAll('\\', '\\\\').replaceAll('"', '\\"').replaceAll('\n', '\\n');
 }

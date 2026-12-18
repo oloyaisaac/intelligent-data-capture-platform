@@ -33,6 +33,7 @@ export function SettingsPage({
 
   const [name, setName] = useState('');
   const [retentionDays, setRetentionDays] = useState<number | ''>('');
+  const [requireMfa, setRequireMfa] = useState<boolean | undefined>(undefined);
   const [inviteEmail, setInviteEmail] = useState('');
   const [inviteRole, setInviteRole] = useState('reviewer');
   const [inviteLink, setInviteLink] = useState<string | null>(null);
@@ -56,10 +57,12 @@ export function SettingsPage({
       const updated = await client.updateOrganisation({
         ...(name.trim() ? { name: name.trim() } : {}),
         ...(retentionDays !== '' ? { retentionDays: Number(retentionDays) } : {}),
+        ...(requireMfa === undefined ? {} : { requireMfa }),
       });
       organisation.setData(updated);
       setName('');
       setRetentionDays('');
+      setRequireMfa(undefined);
       setNotice(t('settings.saved'));
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : t('settings.couldNotSave'));
@@ -142,6 +145,13 @@ export function SettingsPage({
                     onChange={(event) =>
                       setRetentionDays(event.target.value === '' ? '' : Number(event.target.value))
                     }
+                  />
+                </Field>
+                <Field label={t('settings.requireMfa')} hint={t('settings.requireMfaHint')}>
+                  <input
+                    type="checkbox"
+                    checked={requireMfa ?? organisation.data.requireMfa}
+                    onChange={(event) => setRequireMfa(event.target.checked)}
                   />
                 </Field>
                 <button className="button" type="button" onClick={() => void saveOrganisation()}>

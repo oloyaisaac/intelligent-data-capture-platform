@@ -228,7 +228,42 @@ export const DataExportSchema = z.object({
     locale: z.string(),
     createdAt: z.string(),
     lastLoginAt: z.string().nullable(),
+    mfaEnabledAt: z.string().nullable(),
   }),
+  sessions: z.array(
+    z.object({
+      id: z.string(),
+      userAgent: z.string().nullable(),
+      expiresAt: z.string(),
+      revokedAt: z.string().nullable(),
+      createdAt: z.string(),
+    }),
+  ),
+  devices: z.array(
+    z.object({
+      id: z.string(),
+      organisationId: z.string(),
+      name: z.string(),
+      platform: z.string(),
+      appVersion: z.string().nullable(),
+      lastSeenAt: z.string().nullable(),
+      revokedAt: z.string().nullable(),
+      createdAt: z.string(),
+    }),
+  ),
+  apiKeys: z.array(
+    z.object({
+      id: z.string(),
+      organisationId: z.string(),
+      name: z.string(),
+      prefix: z.string(),
+      scopes: z.array(z.string()),
+      lastUsedAt: z.string().nullable(),
+      revokedAt: z.string().nullable(),
+      expiresAt: z.string().nullable(),
+      createdAt: z.string(),
+    }),
+  ),
   organisations: z.array(
     z.object({ id: z.string(), name: z.string(), role: z.string(), joinedAt: z.string() }),
   ),
@@ -239,6 +274,42 @@ export const DataExportSchema = z.object({
       mimeType: z.string(),
       status: z.string(),
       createdAt: z.string(),
+      /** Authenticated URLs for the original upload and page images; never expose storage keys. */
+      fileUrl: z.string(),
+      pages: z.array(
+        z.object({
+          pageNumber: z.number().int().positive(),
+          width: z.number().int().nullable(),
+          height: z.number().int().nullable(),
+          ocrText: z.string().nullable(),
+          ocrWords: z.unknown(),
+          fileUrl: z.string(),
+        }),
+      ),
+    }),
+  ),
+  extractions: z.array(
+    z.object({
+      id: z.string(),
+      documentId: z.string(),
+      attempt: z.number().int(),
+      provider: z.string(),
+      modelVersion: z.string().nullable(),
+      confidence: z.number(),
+      needsReview: z.boolean(),
+      udm: z.unknown(),
+      createdAt: z.string(),
+      fields: z.array(
+        z.object({
+          path: z.string(),
+          label: z.string().nullable(),
+          value: z.string().nullable(),
+          normalisedValue: z.string().nullable(),
+          confidence: z.number(),
+          pageNumber: z.number().int().nullable(),
+          needsReview: z.boolean(),
+        }),
+      ),
     }),
   ),
   reviews: z.array(
@@ -246,6 +317,20 @@ export const DataExportSchema = z.object({
       id: z.string(),
       documentId: z.string(),
       status: z.string(),
+      approvedUdm: z.unknown().nullable(),
+      notes: z.string().nullable(),
+      completedAt: z.string().nullable(),
+      createdAt: z.string(),
+    }),
+  ),
+  reviewChanges: z.array(
+    z.object({
+      reviewId: z.string(),
+      fieldPath: z.string(),
+      originalValue: z.string().nullable(),
+      correctedValue: z.string().nullable(),
+      originalConfidence: z.number().nullable(),
+      changedBy: z.string(),
       createdAt: z.string(),
     }),
   ),
@@ -514,6 +599,7 @@ export const UpdateOrganisationRequestSchema = z
     aiProvider: z.enum(['local', 'cloud']).optional(),
     /** REV-002: corrections may only be used to improve extraction after explicit opt-in. */
     learningOptIn: z.boolean().optional(),
+    requireMfa: z.boolean().optional(),
   })
   .strict();
 
@@ -783,6 +869,8 @@ export const OrganisationSchema = z.object({
   plan: z.string(),
   retentionDays: z.number().int(),
   aiProvider: z.enum(['local', 'cloud']),
+  learningOptIn: z.boolean(),
+  requireMfa: z.boolean(),
   createdAt: z.string(),
 });
 export type Organisation = z.infer<typeof OrganisationSchema>;

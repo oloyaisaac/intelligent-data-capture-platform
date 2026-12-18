@@ -21,7 +21,7 @@ export interface OrganisationServiceRepositories {
   users: Pick<UsersRepository, 'findById'>;
   memberships: Pick<
     MembershipsRepository,
-    'listForOrganisation' | 'countOwners' | 'updateRole' | 'remove'
+    'listForOrganisation' | 'countOwners' | 'updateRole' | 'remove' | 'countMembersWithoutMfa'
   >;
   audit: Pick<AuditRepository, 'list' | 'record'>;
   jobs: Pick<JobsRepository, 'countByStatus' | 'enqueueRetentionIfAbsent'>;
@@ -64,6 +64,7 @@ export class OrganisationService {
       retentionDays: organisation.retention_days,
       aiProvider: organisation.ai_provider,
       learningOptIn: Number(organisation.learning_opt_in ?? 0) === 1,
+      requireMfa: Number(organisation.require_mfa ?? 0) === 1,
       createdAt: organisation.created_at,
     };
   }
@@ -75,10 +76,20 @@ export class OrganisationService {
       retentionDays?: number;
       aiProvider?: 'local' | 'cloud';
       learningOptIn?: boolean;
+      requireMfa?: boolean;
     },
   ) {
     if (!roleAtLeast(actor.role, 'admin')) {
       throw new AppError('ROLE_REQUIRED', 'Only admins can change organisation settings.');
+    }
+    if (patch.requireMfa === true) {
+      const missingMfa = await this.memberships.countMembersWithoutMfa(actor.organisationId);
+      if (missingMfa > 0) {
+        throw new AppError(
+          'CONFLICT',
+          `Enable MFA for all active members before requiring it. ${missingMfa} member(s) still need MFA.`,
+        );
+      }
     }
     const updated = await this.orgs.update(actor.organisationId, {
       ...(patch.name === undefined ? {} : { name: patch.name }),
@@ -87,6 +98,7 @@ export class OrganisationService {
       ...(patch.learningOptIn === undefined
         ? {}
         : { learning_opt_in: patch.learningOptIn ? 1 : 0 }),
+      ...(patch.requireMfa === undefined ? {} : { require_mfa: patch.requireMfa ? 1 : 0 }),
     });
     if (!updated) throw new AppError('NOT_FOUND', 'Organisation not found.');
     await this.audit.record({

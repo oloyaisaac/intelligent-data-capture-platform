@@ -1,0 +1,35 @@
+# Current worktree module size census (HEAD 9ec567c988888024a32d6e820b0c9f0ec262076b)
+
+LOC count is a refactor prioritization signal, not proof of a design defect.
+
+  39322 total
+   2130 packages/shared/src/i18n.ts
+   1061 packages/shared/src/contracts.ts
+   1020 apps/backend/src/services/auth-service.ts
+    974 apps/desktop/src/api/client.ts
+    802 apps/backend/src/services/connector-service.ts
+    705 apps/desktop/src/pages/SettingsPage.tsx
+    653 apps/backend/src/services/workflow-service.ts
+    649 apps/backend/src/db/migrations.ts
+    580 apps/backend/src/repositories/auth-repo.ts
+    556 apps/backend/src/services/document-service.ts
+    519 apps/desktop/src/workflows/WorkflowsPage.tsx
+    512 apps/desktop/src/pages/ReviewPage.tsx
+    508 apps/desktop/src/pages/AccountPage.tsx
+    505 apps/backend/src/repositories/document-repo.ts
+    496 apps/backend/src/services/worker.ts
+    470 apps/backend/src/services/review-service.ts
+    466 apps/backend/src/services/container.ts
+    417 apps/mobile/src/capture/edgeDetection.ts
+    403 apps/desktop/src/App.tsx
+    394 apps/backend/src/ai/extract.ts
+    388 apps/mobile/src/api/client.ts
+    370 apps/backend/src/repositories/system-repo.ts
+    364 apps/backend/src/repositories/connector-repo.ts
+    355 apps/backend/src/services/organisation-service.ts
+    353 apps/desktop/src/pages/TemplatesPage.tsx
+    353 apps/desktop/src/main/electron-main.ts
+    351 apps/backend/src/services/privacy-service.ts
+    346 apps/backend/src/repositories/types.ts
+    339 apps/desktop/src/pages/LoginPage.tsx
+    323 apps/backend/src/repositories/review-repo.ts

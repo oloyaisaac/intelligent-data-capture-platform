@@ -13,7 +13,7 @@
 | **Finding prefix** | `ARC-###`                                                                             |
 | **Upstream**       | none — this is the first review                                                       |
 | **Downstream**     | R02, R03, R04, R09, R10, R11, R15, R19, R20 all depend on the layer map produced here |
-| **Status**         | ☐ Not started ☐ In progress ☐ Blocked ☐ Complete ☐ Passed ☐ Failed                    |
+| **Status**         | ☐ Not started ☒ In progress ☐ Blocked ☐ Complete ☐ Passed ☐ Failed                    |
 
 ---
 
@@ -347,17 +347,21 @@ docs/reviewers/evidence/R01/
 
 ## 13. Blocked items
 
-| Item ID | Blocker | What unblocks it | Owner |
-| ------- | ------- | ---------------- | ----- |
-|         |         |                  |       |
+| Item ID      | Blocker                                                                                                                                                                                                      | What unblocks it                                                                                                                                                                | Owner                                                                                 |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| P6 / ARC-013 | Current worker fencing and heartbeat reduce concurrent stale writes, but no general proof exists for duplicate external work after crashes or ambiguous provider/storage outcomes.                           | Final-current-commit two-worker and crash/recovery evidence, plus a documented provider idempotency contract or an explicit product scope for non-idempotent external effects.  | Unassigned; gate chair to assign backend/reliability owner and R02/R03/R18 as needed. |
+| P8 / ARC-014 | Connector UID separation and Compose mount controls are partial; current worktree Compose attack/smoke evidence is unavailable, and children retain network access and receive connector data/configuration. | Run and retain the final-worktree Compose privilege/isolation tests; define/enforce the supported threat boundary and outbound network/data policy before claiming containment. | Unassigned; gate chair to assign backend/security owner and R07/R15/R19 as needed.    |
+| P12          | The current register lists 35 open HIGH findings and contains no written, dated owner exceptions.                                                                                                            | Revalidate/close each finding with evidence or obtain an authorized, written, dated exception from its accountable owner; rerun the register validator.                         | Accountable finding owners unassigned; gate chair to assign.                          |
 
 ---
 
 ## 14. Findings register
 
-| ID      | Severity | File:line | Finding | Why it matters | Reproduce | Suggested fix | Owner |
-| ------- | -------- | --------- | ------- | -------------- | --------- | ------------- | ----- |
-| ARC-001 |          |           |         |                |           |               |       |
+The canonical, detailed register is `docs/reviewers/evidence/R01/findings.md`, with current status and severity in `docs/reviewers/evidence/R01/completion-status.md`, and proposed specialist routing in `docs/reviewers/evidence/R01/specialist-handoffs.md`. At the current worktree review snapshot it contains 55 unique IDs (0 CRITICAL, 35 HIGH, 18 MEDIUM, 2 LOW); the register validator checks ID/severity/handoff consistency. Owners are proposed/unassigned, not accepted. This cross-reference is not a disposition or independent verification of each finding.
+
+| ID                     | Severity | File:line                      | Finding             | Why it matters                                                                                                             | Reproduce                                                                                              | Suggested fix                                                                  | Owner                                                  |
+| ---------------------- | -------- | ------------------------------ | ------------------- | -------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------ | ------------------------------------------------------ |
+| See canonical register | Multiple | See `evidence/R01/findings.md` | 55 tracked findings | Findings cover architecture, security, runtime, data and operational risk; see individual entries for impact and evidence. | `npm run review:r01` validates register consistency only; each finding has its own reproduction notes. | See per-finding remediation/handoff; revalidate against final reviewed commit. | Proposed handoffs only; accountable owners unassigned. |
 
 ---
 
@@ -372,6 +376,6 @@ docs/reviewers/evidence/R01/
 | **G8 co-sign result**   | ☐ Pass ☐ Fail ☐ Abstain                                                                                                                               |
 | Conditions failed (IDs) |                                                                                                                                                       |
 | Overall confidence      | ☐ High ☐ Medium ☐ Low                                                                                                                                 |
-| Reviewed commit         | `43d384b`                                                                                                                                             |
+| Reviewed commit         | Pending final reviewable commit; historical engineering evidence baseline: `9ec567c`. Current worktree is not yet a reviewable commit.                |
 | Statement               | _I inspected every file listed in §4, executed every `[RUNTIME]` item, and my findings are reproducible from the commands in §9 on a clean checkout._ |
 | Signature               |                                                                                                                                                       |

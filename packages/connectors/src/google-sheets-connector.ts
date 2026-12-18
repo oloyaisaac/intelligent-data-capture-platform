@@ -11,16 +11,20 @@ import { boundedFetch, checkedTimeout } from './crm/safe-http';
 /**
  * Google Sheets connector (CON-002).
  *
- * Talks to the Sheets v4 REST API with an OAuth access token supplied by the caller (refreshing
- * is the backend's job). Legacy backend configuration can still contain plaintext tokens.
+ * Talks to the Sheets v4 REST API using either a legacy access token or an encrypted OAuth refresh
+ * credential set. Refresh credentials are supplied through the backend's encrypted connector secret.
  * Appends respect existing
  * headers and never rewrite unrelated columns.
  */
 export interface GoogleSheetsConfig {
   spreadsheetId: string;
   sheetName: string;
-  /** OAuth bearer token supplied at runtime; legacy backend config may contain plaintext. */
+  /** OAuth bearer token for legacy connectors; use refresh credentials for durable access. */
   accessToken?: string;
+  /** Refresh token and OAuth application credentials (store as encrypted connector credentials). */
+  refreshToken?: string;
+  clientId?: string;
+  clientSecret?: string;
   /** Request deadline in milliseconds, from 1 to 120000. */
   timeoutMs?: number;
 }
@@ -38,8 +42,20 @@ export class GoogleSheetsConnector implements Connector {
       throw new Error('Google Sheets connector requires a "spreadsheetId".');
     if (!parsed.sheetName) throw new Error('Google Sheets connector requires a "sheetName".');
     checkedTimeout(parsed.timeoutMs);
+    const refreshFields = [parsed.refreshToken, parsed.clientId, parsed.clientSecret];
+    if (
+      refreshFields.some((value) => value !== undefined) &&
+      refreshFields.some((value) => !value)
+    ) {
+      throw new Error(
+        'Google Sheets refreshToken, clientId, and clientSecret must be supplied together.',
+      );
+    }
     if (!/^[A-Za-z0-9_-]{20,}$/.test(parsed.spreadsheetId)) {
       throw new Error('That "spreadsheetId" does not look like a Google Sheets id.');
+    }
+    if (!parsed.accessToken && !parsed.refreshToken) {
+      throw new Error('Google Sheets requires an access token or OAuth refresh credentials.');
     }
   }
 
@@ -47,12 +63,51 @@ export class GoogleSheetsConnector implements Connector {
     return `${SHEETS_API}/${encodeURIComponent(config.spreadsheetId)}/${suffix}`;
   }
 
-  private headers(config: GoogleSheetsConfig): Record<string, string> {
-    if (!config.accessToken) {
+  private async headers(
+    config: GoogleSheetsConfig,
+    context: ConnectorContext,
+  ): Promise<Record<string, string>> {
+    let accessToken = config.accessToken;
+    if (config.refreshToken && config.clientId && config.clientSecret) {
+      const response = await boundedFetch(
+        context,
+        'https://oauth2.googleapis.com/token',
+        {
+          method: 'POST',
+          headers: { 'content-type': 'application/x-www-form-urlencoded' },
+          body: new URLSearchParams({
+            client_id: config.clientId,
+            client_secret: config.clientSecret,
+            refresh_token: config.refreshToken,
+            grant_type: 'refresh_token',
+          }).toString(),
+        },
+        config.timeoutMs,
+      );
+      if (!response.ok) {
+        throw new Error('Google authorization could not be refreshed. Reconnect the connector.');
+      }
+      let tokenResponse: unknown;
+      try {
+        tokenResponse = JSON.parse(response.text);
+      } catch {
+        throw new Error('Google authorization could not be refreshed. Reconnect the connector.');
+      }
+      if (
+        !tokenResponse ||
+        typeof tokenResponse !== 'object' ||
+        typeof (tokenResponse as { access_token?: unknown }).access_token !== 'string' ||
+        !(tokenResponse as { access_token: string }).access_token
+      ) {
+        throw new Error('Google authorization could not be refreshed. Reconnect the connector.');
+      }
+      accessToken = (tokenResponse as { access_token: string }).access_token;
+    }
+    if (!accessToken) {
       throw new Error('Google Sheets access has expired. Reconnect the connector.');
     }
     return {
-      authorization: `Bearer ${config.accessToken}`,
+      authorization: `Bearer ${accessToken}`,
       'content-type': 'application/json',
     };
   }
@@ -66,7 +121,7 @@ export class GoogleSheetsConnector implements Connector {
     const response = await boundedFetch(
       context,
       this.url(parsed, `values/${encodeURIComponent(`${parsed.sheetName}!1:1`)}`),
-      { headers: this.headers(parsed) },
+      { headers: await this.headers(parsed, context) },
       parsed.timeoutMs,
     );
     if (!response.ok) {
@@ -127,7 +182,7 @@ export class GoogleSheetsConnector implements Connector {
         ),
         {
           method: 'PUT',
-          headers: this.headers(parsed),
+          headers: await this.headers(parsed, context),
           body: JSON.stringify({ values: [headers] }),
         },
         parsed.timeoutMs,
@@ -146,7 +201,7 @@ export class GoogleSheetsConnector implements Connector {
       ),
       {
         method: 'POST',
-        headers: this.headers(parsed),
+        headers: await this.headers(parsed, context),
         body: JSON.stringify({ values }),
       },
       parsed.timeoutMs,
@@ -173,7 +228,7 @@ export class GoogleSheetsConnector implements Connector {
     const response = await boundedFetch(
       context,
       this.url(parsed, `values/${encodeURIComponent(parsed.sheetName)}`),
-      { headers: this.headers(parsed) },
+      { headers: await this.headers(parsed, context) },
       parsed.timeoutMs,
     );
     if (!response.ok) {
