@@ -1,8 +1,8 @@
 # UNRESOLVED ISSUES
 
 **Repository:** `oloyaisaac/intelligent-data-capture-platform`
-**Branch:** `arena/1ec2f10d-intelligent-data-capture-platf`
-**Audit Date:** 2026-11-16
+**Branch:** `arena/45939bb0-intelligent-data-capture-platf`
+**Audit Date:** 2026-11-17
 
 ---
 
@@ -29,7 +29,7 @@
 
 | ID    | Finding                                                | Status   | Evidence / Blocking Reason                                                                                              |
 | ----- | ------------------------------------------------------ | -------- | ----------------------------------------------------------------------------------------------------------------------- |
-| MH-01 | Only Windows targets configured                        | TODO     | `electron-builder.json` configuration.                                                                                  |
+| MH-01 | Only Windows targets configured                        | DONE     | `apps/desktop/electron-builder.json` declares Windows (NSIS/portable), macOS (DMG/zip), and Linux (AppImage/deb) targets; `npm run test:packaging` asserts all three platforms. This is static configuration validation, not signed or runtime-tested artifacts. |
 | MH-02 | Update feed points at `updates.example.invalid`        | TODO     | `electron-builder.json`.                                                                                                |
 | MH-03 | No code signing or notarisation                        | BLOCKED  | Needs signing certificates (CA).                                                                                        |
 | MH-04 | `openExternal` passes unvalidated URL                  | DONE     | Fixed in `electron-main.ts` (policy level). **Runtime verification pending** (MC-01/MC-02).                             |
@@ -53,16 +53,16 @@
 | MH-22 | Google Sheets token dies after ~1 h                    | TODO     | `google-sheets-connector.ts`.                                                                                           |
 | MH-23 | Extraction accuracy never measured                     | BLOCKED  | Needs labelled corpus.                                                                                                  |
 | MH-24 | Confidence values are uncalibrated                     | BLOCKED  | Needs labelled corpus.                                                                                                  |
-| MH-25 | No `/metrics`                                          | TODO     | P-2 prerequisite.                                                                                                       |
+| MH-25 | No `/metrics`                                          | DONE     | `GET /api/v1/metrics` now exposes process-local HTTP counters plus persistence-backed operational metrics; bounded labels, access-policy test, and `apps/backend/test/http-metrics.test.ts` cover the implementation. This is not distributed aggregation or alerting. |
 | MH-26 | No alerting                                            | TODO     | P-2 prerequisite.                                                                                                       |
 | MH-27 | Six failure paths log `warn` and continue              | TODO     | P-2 prerequisite.                                                                                                       |
-| MH-28 | No backup/restore tooling                              | TODO     | MC-03 prerequisite.                                                                                                     |
+| MH-28 | No backup/restore tooling                              | DONE     | `scripts/sqlite-backup.mjs` provides guarded SQLite/document backup, restore, and verification; `scripts/sqlite-backup.test.mjs` covers WAL data, nested files, corruption, unsafe paths, and offline confirmation. This does not constitute an executed production backup/restore drill. |
 | MH-29 | Branch coverage 58.75 %, no threshold                  | TODO     | `jest.config.cjs`.                                                                                                      |
 | MH-30 | Mutation score unknown                                 | TODO     | No Stryker/mutation tool.                                                                                               |
 | MH-31 | 11 PRD verification blocks unverified                  | TODO     | `PRD.json`.                                                                                                             |
 | MH-32 | Contract test cannot detect response-shape drift       | TODO     | `validate-openapi.mjs`.                                                                                                 |
 | MH-33 | No live region; async updates silent to screen readers | TODO     | A11Y-001.                                                                                                               |
-| MH-34 | No automated accessibility testing                     | TODO     | A11Y-002.                                                                                                               |
+| MH-34 | No automated accessibility testing                     | DONE     | `test/e2e/accessibility.test.ts` runs axe-core WCAG 2.1 A/AA checks on the desktop sign-in screen and is included in `npm run test:e2e`. This is a smoke test, not comprehensive product or assistive-technology acceptance. |
 | MH-35 | Edge detection non-functional                          | BLOCKED  | No device/worklets.                                                                                                     |
 | MH-36 | Onboarding presumes unbuildable mobile pairing         | TODO     | MC-05 prerequisite.                                                                                                     |
 | MH-37 | No billing                                             | BLOCKED  | Needs decision.                                                                                                         |
