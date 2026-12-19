@@ -37,3 +37,23 @@ The PR #76 Compose job `155369460088` passed on the same source tree, providing 
 On updated PR #76 head `5b27566ee007ec7682aed95afc62891466121aba`, the emulator action still failed after the debug APK compiled successfully. This falsifies the idea that the API-level/target mismatch alone explained the failure. The new diagnostics step itself remained in progress, so its unbounded `adb` commands could block the job and no root cause is available yet. Those diagnostic calls now have individual time limits; the next CI run must capture the artifact and complete emulator boot plus app install/launch before this check passes.
 
 PR #75's merge and the PR #76 CI results do not clear R01 gates. P6/P8 remain partial, P12 remains false, and independent G1/G8 decisions remain outstanding.
+
+## Current base commit CI recheck — 2026-11-17
+
+The active continuation branch is based on merged commit `83dcaecefc27782adcaf152bbf2cfba841de96a4`.
+GitHub Actions run [`50443886202`](https://github.com/oloyaisaac/intelligent-data-capture-platform/actions/runs/50443886202)
+completed on that exact head. The following jobs passed: Verify, Compose smoke, PostgreSQL and MySQL
+integration, browser E2E, iOS simulator, and Linux/macOS/Windows desktop packaging, plus the committed
+secrets scan. **Android failed at `Boot Android emulator`**; compilation had passed in earlier retries,
+but this run's available job summary does not expose a more specific cause. Android app install/launch
+therefore is not verified. GitHub reports an `android-debug-build-log` artifact (6,074 bytes), but
+`gh run download` failed with EOF from the artifact blob host, so the diagnostics could not be read.
+This leaves the emulator failure unexplained; do not mark the Android gate passed or treat the other
+platform checks as a substitute. The local workspace also lacks Docker and a working PostgreSQL service,
+so those successful CI results are the current runtime evidence for those environments, not local
+reproductions. The failed Android job was retried (`gh run rerun 50443886202 --failed`). On the retry,
+Android APK compilation again passed and emulator boot again failed; diagnostics completed, but the
+artifact download still returned EOF. The check-run annotations contain only a generic shell exit code
+for the boot step, so root cause remains unknown. All other jobs in the retry passed, including the
+full PostgreSQL backend suite and Compose smoke. The retry does not establish Android app install or
+launch.

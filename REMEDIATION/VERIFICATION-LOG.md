@@ -386,3 +386,36 @@ detect the original missing functionality.
 - **MH-09:** DONE (Encryption key separation verified)
 - **MH-10:** DONE (SMTP scaffold verified)
 - **MH-17/MH-19/MH-20:** DONE (Legal/Licence/Pen-test placeholders verified)
+
+### MH-38 — bound AttemptLimiter state (revalidated 2026-11-17)
+
+The rate limiter now has a fixed 10,000-entry default capacity, sweeps expired entries, and fails closed
+when full rather than evicting an active key and resetting that key's attempt budget. `security.test.ts`
+checks expiry, active-key behavior at capacity, disabled mode, invalid capacities, and a synthetic
+capacity of one that rejects subsequent distinct keys. The focused suite passed locally (22 tests),
+and the complete local Jest run passed 141 suites / 1,106 tests (5 suites / 42 tests skipped).
+
+This closes only the in-process memory-growth finding. The limiter remains process-local; its per-key
+attempt counts are not shared across API replicas, and full-capacity fail-closed behavior can reject
+legitimate new identities. Distributed rate limiting and operational capacity tuning remain open.
+
+### Critical-wave CI revalidation — run 50443886202
+
+The CI workflow on base commit `83dcaecefc27782adcaf152bbf2cfba841de96a4` passed Verify, browser E2E,
+PostgreSQL integration, MySQL connector integration, Compose deployment smoke, iOS simulator build/launch,
+and unsigned Linux/macOS/Windows desktop packaging. In particular, PostgreSQL migrations and the full
+backend suite passed against the CI PostgreSQL service (MC-04), and the Docker image plus Compose smoke
+passed (MC-03).
+
+Android compiled successfully but the emulator boot step failed. I reran the failed job only; the
+compile passed again and emulator boot failed again. The diagnostics step completed, but GitHub artifact
+and log downloads returned EOF; the only check-run annotation for the failure is a generic shell exit
+code. Root cause is therefore unknown. Do not mark Android emulator install/launch, packaged Electron
+runtime (P-3), or device acceptance as complete based on other green jobs.
+
+### Critical-wave status reconciliation
+
+- **MC-03 / MC-04:** DONE at the task's CI-build/test scope, with production deployment still unverified.
+- **MC-01 / MC-02 / MC-07:** BLOCKED on packaged Electron runtime verification (P-3); unit/browser tests are not equivalent.
+- **MC-05 / MC-06:** DONE at scaffold/build and bounded-upload code/test scope; Android emulator runtime remains a separate failure.
+- **MC-08:** BLOCKED pending representative labelled corpus and operator-led pilot. A harness is not a value measurement.
