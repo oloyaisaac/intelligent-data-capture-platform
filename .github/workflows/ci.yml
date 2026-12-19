@@ -115,16 +115,18 @@ jobs:
         run: |
           set -euo pipefail
           avdmanager="$(find "$ANDROID_HOME/cmdline-tools" -type f -name avdmanager | sort -V | tail -n 1)"
+          adb="$ANDROID_HOME/platform-tools/adb"
           test -x "$avdmanager"
+          test -x "$adb"
           printf 'no\n' | "$avdmanager" create avd --force --name idcp-api35 --package 'system-images;android-35;google_apis;x86_64' --device pixel_2
           "$ANDROID_HOME/emulator/emulator" -avd idcp-api35 -no-window -gpu swiftshader_indirect -no-snapshot -no-audio -no-boot-anim -accel on > /tmp/android-emulator.log 2>&1 &
           emulator_pid=$!
           echo "$emulator_pid" > /tmp/android-emulator.pid
-          adb start-server
-          timeout 300s adb wait-for-device
+          "$adb" start-server
+          timeout 300s "$adb" wait-for-device
           deadline=$((SECONDS + 300))
           while true; do
-            boot_completed="$(timeout 10s adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)"
+            boot_completed="$(timeout 10s "$adb" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)"
             if [ "$boot_completed" = '1' ]; then break; fi
             if ! kill -0 "$emulator_pid" 2>/dev/null; then
               echo '::error::Android emulator process exited before boot completed.'
@@ -138,16 +140,16 @@ jobs:
             fi
             sleep 5
           done
-          adb shell settings put global window_animation_scale 0
-          adb shell settings put global transition_animation_scale 0
-          adb shell settings put global animator_duration_scale 0
+          "$adb" shell settings put global window_animation_scale 0
+          "$adb" shell settings put global transition_animation_scale 0
+          "$adb" shell settings put global animator_duration_scale 0
           echo 'Android emulator boot completed.'
       - name: Capture Android emulator diagnostics
         if: failure()
         run: |
           {
             echo '--- adb devices (10s limit) ---'
-            timeout 10s adb devices -l || echo "adb devices failed or timed out (status $?)"
+            timeout 10s "$ANDROID_HOME/platform-tools/adb" devices -l || echo "adb devices failed or timed out (status $?)"
             echo '--- emulator AVDs (10s limit) ---'
             timeout 10s "$ANDROID_HOME/emulator/emulator" -list-avds || echo "emulator -list-avds failed or timed out (status $?)"
             echo '--- emulator acceleration check (15s limit) ---'
@@ -183,19 +185,20 @@ jobs:
           done
       - name: Install and launch IDCP on Android emulator
         run: |
-          if ! adb install -r apps/mobile/android/app/build/outputs/apk/debug/app-debug.apk; then
+          adb="$ANDROID_HOME/platform-tools/adb"
+          if ! "$adb" install -r apps/mobile/android/app/build/outputs/apk/debug/app-debug.apk; then
             echo '::error::Android emulator could not install the debug APK.'
             exit 1
           fi
-          if ! adb shell am start -W -n com.idcpmobile/.MainActivity; then
+          if ! "$adb" shell am start -W -n com.idcpmobile/.MainActivity; then
             echo '::error::Android emulator could not start the app activity.'
-            adb logcat -d -t 120 | tail -n 40 | sed 's/%/%25/g' | while IFS= read -r line; do echo "::error::$line"; done
+            "$adb" logcat -d -t 120 | tail -n 40 | sed 's/%/%25/g' | while IFS= read -r line; do echo "::error::$line"; done
             exit 1
           fi
           sleep 3
-          if ! adb shell pidof com.idcpmobile; then
+          if ! "$adb" shell pidof com.idcpmobile; then
             echo '::error::IDCP process exited immediately after launch.'
-            adb logcat -d -t 120 | tail -n 40 | sed 's/%/%25/g' | while IFS= read -r line; do echo "::error::$line"; done
+            "$adb" logcat -d -t 120 | tail -n 40 | sed 's/%/%25/g' | while IFS= read -r line; do echo "::error::$line"; done
             exit 1
           fi
       - uses: actions/upload-artifact@v4
