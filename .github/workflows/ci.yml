@@ -119,9 +119,15 @@ jobs:
           test -x "$avdmanager"
           test -x "$adb"
           printf 'no\n' | "$avdmanager" create avd --force --name idcp-api35 --package 'system-images;android-35;google_apis;x86_64' --device pixel_2
-          "$ANDROID_HOME/emulator/emulator" -avd idcp-api35 -no-window -gpu swiftshader_indirect -no-snapshot -no-audio -no-boot-anim -accel on > /tmp/android-emulator.log 2>&1 &
+          nohup "$ANDROID_HOME/emulator/emulator" -avd idcp-api35 -no-window -gpu swiftshader_indirect -no-snapshot -no-audio -no-boot-anim -accel auto -verbose > /tmp/android-emulator.log 2>&1 < /dev/null &
           emulator_pid=$!
           echo "$emulator_pid" > /tmp/android-emulator.pid
+          sleep 10
+          if ! kill -0 "$emulator_pid" 2>/dev/null; then
+            echo '::error::Android emulator exited during startup.'
+            tail -n 100 /tmp/android-emulator.log
+            exit 1
+          fi
           "$adb" start-server
           timeout 300s "$adb" wait-for-device
           deadline=$((SECONDS + 300))
