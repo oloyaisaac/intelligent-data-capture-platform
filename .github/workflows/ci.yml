@@ -105,16 +105,31 @@ jobs:
             exit 1
           fi
           tail -n 20 /tmp/android-build.log
-      - name: Install and launch on Android emulator
+      - name: Boot Android emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 34
-          target: default
+          # Match the API level and image target installed above so emulator setup uses the tested image.
+          api-level: 35
+          target: google_apis
           arch: x86_64
           profile: Pixel_2
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-audio -no-boot-anim
           disable-animations: true
           script: echo 'Android emulator is ready'
+      - name: Capture Android emulator diagnostics
+        if: failure()
+        run: |
+          {
+            echo '--- adb devices (10s limit) ---'
+            timeout 10s adb devices -l || echo "adb devices failed or timed out (status $?)"
+            echo '--- emulator AVDs (10s limit) ---'
+            timeout 10s "$ANDROID_HOME/emulator/emulator" -list-avds || echo "emulator -list-avds failed or timed out (status $?)"
+            echo '--- emulator process (10s limit) ---'
+            timeout 10s pgrep -af 'emulator|qemu' || echo "process scan failed or timed out (status $?)"
+            echo '--- recent device logcat (15s limit) ---'
+            timeout 15s adb logcat -d -t 200 || echo "adb logcat failed or timed out (status $?)"
+          } > /tmp/android-emulator-runtime.log 2>&1
+          cat /tmp/android-emulator-runtime.log | tail -n 120
       - name: Install and launch IDCP on Android emulator
         run: |
           if ! adb install -r apps/mobile/android/app/build/outputs/apk/debug/app-debug.apk; then
