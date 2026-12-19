@@ -124,8 +124,14 @@ jobs:
             timeout 10s adb devices -l || echo "adb devices failed or timed out (status $?)"
             echo '--- emulator AVDs (10s limit) ---'
             timeout 10s "$ANDROID_HOME/emulator/emulator" -list-avds || echo "emulator -list-avds failed or timed out (status $?)"
+            echo '--- emulator acceleration check (15s limit) ---'
+            timeout 15s "$ANDROID_HOME/emulator/emulator" -accel-check || echo "emulator acceleration check failed or timed out (status $?)"
+            echo '--- KVM device ---'
+            ls -l /dev/kvm || echo 'KVM device is unavailable'
+            echo '--- installed API 35 system image ---'
+            ls -ld "$ANDROID_HOME/system-images/android-35/google_apis/x86_64" || echo 'API 35 google_apis x86_64 image is missing'
             echo '--- emulator process (10s limit) ---'
-            timeout 10s pgrep -af 'emulator|qemu' || echo "process scan failed or timed out (status $?)"
+            ps -eo pid,args | grep -E '[e]mulator|[q]emu' || echo 'no emulator or qemu process found'
             echo '--- recent device logcat (15s limit) ---'
             timeout 15s adb logcat -d -t 200 || echo "adb logcat failed or timed out (status $?)"
           } > /tmp/android-emulator-runtime.log 2>&1
