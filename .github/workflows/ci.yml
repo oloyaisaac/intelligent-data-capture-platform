@@ -129,7 +129,21 @@ jobs:
             echo '--- recent device logcat (15s limit) ---'
             timeout 15s adb logcat -d -t 200 || echo "adb logcat failed or timed out (status $?)"
           } > /tmp/android-emulator-runtime.log 2>&1
-          cat /tmp/android-emulator-runtime.log | tail -n 120
+          {
+            echo '### Android emulator diagnostics'
+            echo 'Bounded failure diagnostics are also emitted as check annotations for cases where Actions log artifacts cannot be downloaded.'
+            echo '```text'
+            tail -n 120 /tmp/android-emulator-runtime.log
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          {
+            grep -Ei 'error|failed|fatal|panic|exception|denied|no devices|emulator|qemu|boot|timeout' /tmp/android-emulator-runtime.log | tail -n 35 || true
+            tail -n 8 /tmp/android-emulator-runtime.log
+          } | while IFS= read -r line; do
+            escaped=${line//'%'/'%25'}
+            escaped=${escaped//$'\r'/'%0D'}
+            echo "::notice::$escaped"
+          done
       - name: Install and launch IDCP on Android emulator
         run: |
           if ! adb install -r apps/mobile/android/app/build/outputs/apk/debug/app-debug.apk; then
