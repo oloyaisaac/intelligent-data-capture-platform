@@ -112,16 +112,36 @@ jobs:
           fi
           tail -n 20 /tmp/android-build.log
       - name: Boot Android emulator
-        uses: reactivecircus/android-emulator-runner@v2
-        with:
-          # Match the API level and image target installed above so emulator setup uses the tested image.
-          api-level: 35
-          target: google_apis
-          arch: x86_64
-          profile: Pixel_2
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-audio -no-boot-anim
-          disable-animations: true
-          script: echo 'Android emulator is ready'
+        run: |
+          set -euo pipefail
+          avdmanager="$(find "$ANDROID_HOME/cmdline-tools" -type f -name avdmanager | sort -V | tail -n 1)"
+          test -x "$avdmanager"
+          printf 'no\n' | "$avdmanager" create avd --force --name idcp-api35 --package 'system-images;android-35;google_apis;x86_64' --device pixel_2
+          "$ANDROID_HOME/emulator/emulator" -avd idcp-api35 -no-window -gpu swiftshader_indirect -no-snapshot -no-audio -no-boot-anim -accel on > /tmp/android-emulator.log 2>&1 &
+          emulator_pid=$!
+          echo "$emulator_pid" > /tmp/android-emulator.pid
+          adb start-server
+          timeout 300s adb wait-for-device
+          deadline=$((SECONDS + 300))
+          while true; do
+            boot_completed="$(timeout 10s adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)"
+            if [ "$boot_completed" = '1' ]; then break; fi
+            if ! kill -0 "$emulator_pid" 2>/dev/null; then
+              echo '::error::Android emulator process exited before boot completed.'
+              tail -n 100 /tmp/android-emulator.log
+              exit 1
+            fi
+            if [ "$SECONDS" -ge "$deadline" ]; then
+              echo '::error::Android emulator did not finish booting within 300 seconds.'
+              tail -n 100 /tmp/android-emulator.log
+              exit 1
+            fi
+            sleep 5
+          done
+          adb shell settings put global window_animation_scale 0
+          adb shell settings put global transition_animation_scale 0
+          adb shell settings put global animator_duration_scale 0
+          echo 'Android emulator boot completed.'
       - name: Capture Android emulator diagnostics
         if: failure()
         run: |
@@ -141,6 +161,8 @@ jobs:
             ls -ld "$ANDROID_HOME/system-images/android-35/google_apis/x86_64" || echo 'API 35 google_apis x86_64 image is missing'
             echo '--- emulator process (10s limit) ---'
             ps -eo pid,args | grep -E '[e]mulator|[q]emu' || echo 'no emulator or qemu process found'
+            echo '--- emulator startup log ---'
+            tail -n 100 /tmp/android-emulator.log 2>/dev/null || echo 'emulator startup log is missing'
             echo '--- recent device logcat (15s limit) ---'
             timeout 15s adb logcat -d -t 200 || echo "adb logcat failed or timed out (status $?)"
           } > /tmp/android-emulator-runtime.log 2>&1
