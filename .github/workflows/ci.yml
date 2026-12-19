@@ -126,6 +126,9 @@ jobs:
             timeout 10s "$ANDROID_HOME/emulator/emulator" -list-avds || echo "emulator -list-avds failed or timed out (status $?)"
             echo '--- emulator acceleration check (15s limit) ---'
             timeout 15s "$ANDROID_HOME/emulator/emulator" -accel-check || echo "emulator acceleration check failed or timed out (status $?)"
+            echo '--- runner identity and KVM access ---'
+            id
+            if test -r /dev/kvm && test -w /dev/kvm; then echo 'runner can read and write /dev/kvm'; else echo 'runner cannot read and write /dev/kvm'; fi
             echo '--- KVM device ---'
             ls -l /dev/kvm || echo 'KVM device is unavailable'
             echo '--- installed API 35 system image ---'
@@ -143,7 +146,7 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
           {
-            grep -Ei 'error|failed|fatal|panic|exception|denied|no devices|emulator|qemu|boot|timeout' /tmp/android-emulator-runtime.log | tail -n 35 || true
+            grep -Ei 'error|failed|fatal|panic|exception|denied|no devices|emulator|qemu|boot|timeout|kvm|runner can' /tmp/android-emulator-runtime.log | tail -n 35 || true
             tail -n 8 /tmp/android-emulator-runtime.log
           } | while IFS= read -r line; do
             escaped=${line//'%'/'%25'}
