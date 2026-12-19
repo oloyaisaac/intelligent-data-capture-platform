@@ -95,6 +95,12 @@ jobs:
           test -x "$sdkmanager"
           yes | "$sdkmanager" --licenses >/dev/null
           "$sdkmanager" "platforms;android-36" "build-tools;36.0.0" "ndk;27.1.12297006" "emulator" "platform-tools" "system-images;android-35;google_apis;x86_64"
+      - name: Grant runner access to the KVM device
+        run: |
+          test -e /dev/kvm
+          sudo chown "$(id -un)":kvm /dev/kvm
+          test -r /dev/kvm && test -w /dev/kvm
+          id
       - name: Install workspace dependencies
         run: npm ci
       - name: Compile Android debug app
