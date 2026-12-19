@@ -36,8 +36,11 @@ SQLite publication transaction, then checks that page text, extraction and final
 back. Startup leaves the interrupted claim running even after its timestamp is artificially aged;
 the test explicitly requeues the attempt after the killed process exits. This covers one controlled
 crash point and a synthetic OCR provider, not production operator controls, PostgreSQL process
-crashes, external OCR cost, event
-persistence or all possible crash boundaries.
+crashes, external OCR cost, event persistence or all possible crash boundaries. On the current
+worktree, `worker-stale-process.test.ts`, `worker-crash-process.test.ts`, and
+`export-crash-process.test.ts` pass together (3 suites, 3 tests). The first checks a narrow two-process
+stale-claim case; this result does not establish general exactly-once execution or provider-side
+idempotency.
 
 ## Necessary design decisions before claiming P6
 

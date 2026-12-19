@@ -2,7 +2,7 @@
 
 ## Scope and branch
 
-The R01 source and implementation work from PR #74 is already merged at `1b42d45e36c5c2b641c5d4eb1e7720a0185c6a10` (head `6c015951bf3d9ea9124d88deb1a616df6c56a2c7`). This continuation records local validation and gate limitations; it is not a new R01 approval. The current branch is `arena/45939bb0-intelligent-data-capture-platf`.
+The R01 source and implementation work from PR #74 is already merged at `1b42d45e36c5c2b641c5d4eb1e7720a0185c6a10` (head `6c015951bf3d9ea9124d88deb1a616df6c56a2c7`). This continuation records local validation and gate limitations; it is not a new R01 approval. The active branch for this continuation is `arena/eff218f9-intelligent-data-capture-platf`; earlier PR #76 CI observations below are historical evidence from a different branch, not current-branch checks.
 
 ## Validation evidence
 
@@ -13,6 +13,7 @@ The R01 source and implementation work from PR #74 is already merged at `1b42d45
 - Packaging configuration validation passed for Windows, macOS, and Linux targets.
 - The Playwright accessibility test is included in CI's E2E command. The PR #75 E2E job passed; local rerun remained unavailable because this workspace has no Playwright Chromium binary.
 - `npm audit --omit=dev --audit-level=high` returned 0 production dependency vulnerabilities; full `npm ci` reported 32 audit findings (30 moderate, 1 high, 1 critical), including development/tooling dependencies.
+- **Current-branch rerun (2026-11-17):** after a clean dependency install (`npm ci --ignore-scripts --no-audit --no-fund`), `npm test -- --runInBand` passed 141 suites / 1,106 tests; 5 suites / 42 tests were skipped. Jest emitted existing React `act(...)` and JSDOM navigation console warnings in the desktop suite, plus ts-jest isolatedModules deprecation and Node SQLite experimental warnings. The run does not cover Docker isolation, PostgreSQL runtime in this environment, live vendors, production data, or independent acceptance. Focused connector/worker recovery tests also passed (17 tests); crash/recovery suite rerun passed (3 tests).
 
 ## Corrected high-issue register entries
 

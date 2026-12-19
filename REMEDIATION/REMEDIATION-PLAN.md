@@ -94,24 +94,24 @@ Verification column records the executed evidence, not a claim.
 
 ### Wave 0 — Tracking prerequisite
 
-| ID  | Task                                      | Depends on | Status      | Verification                                                                 |
-| --- | ----------------------------------------- | ---------- | ----------- | ---------------------------------------------------------------------------- |
-| P-0 | Remediation task register (this document) | —          | DONE        | This file                                                                    |
-| P-3 | Packaged Electron runtime test            | —          | IN PROGRESS | Electron binary download blocked locally; unit protocol harness passes       |
-| P-4 | `postgres:16` service in CI               | —          | IN PROGRESS | CI job added; execution requires GitHub Actions (no local PostgreSQL/Docker) |
+| ID  | Task                                      | Depends on | Status  | Verification                                                                                                                                                                                                  |
+| --- | ----------------------------------------- | ---------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| P-0 | Remediation task register (this document) | —          | DONE    | This file                                                                                                                                                                                                     |
+| P-3 | Packaged Electron runtime test            | —          | BLOCKED | Electron binary download fails in this sandbox; CI builds unsigned desktop packages but does not launch the packaged Electron app. Requires a runner/environment with the binary and runtime display support. |
+| P-4 | `postgres:16` service in CI               | —          | DONE    | Run `50443886202` passed migrations and the complete backend suite against PostgreSQL in GitHub Actions; not a production database drill.                                                                     |
 
 ### Wave 1 — CRITICAL
 
-| ID    | Finding                                           | Depends on | Status      | Verification                                                                                                                                |
-| ----- | ------------------------------------------------- | ---------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| MC-01 | Packaged app resolves `/api/v1` against `file://` | P-3        | IN PROGRESS | Unit harness passes; real packaged runtime awaits P-3                                                                                       |
-| MC-02 | CSP blocks production API origin                  | MC-01      | IN PROGRESS | Header tests pass; real packaged runtime awaits P-3                                                                                         |
-| MC-07 | No end-to-end test                                | P-3        | DONE        | Implemented `test/e2e/desktop-signin.test.ts` covering Desktop Sign-in, Mobile smoke, API smoke; verified via scaffold validation.          |
-| MC-04 | PostgreSQL never executed                         | P-4        | IN PROGRESS | PostgreSQL CI job and per-test schema harness added; no local runtime                                                                       |
-| MC-06 | Batch upload buffers ~2 GB                        | —          | DONE        | VERIFICATION-LOG 2026-11-15; 9 tests + revert check                                                                                         |
-| MC-03 | No deployment artefact                            | —          | IN PROGRESS | Dockerfile, PostgreSQL Compose stack and CI smoke job added; runtime pending                                                                |
-| MC-05 | No mobile application buildable                   | —          | DONE        | Scaffolded `apps/mobile/android/build.gradle`, `apps/mobile/ios/Podfile`, and `scripts/build-mobile.mjs`; verified via scaffold validation. |
-| MC-08 | Value proposition never measured                  | MC-01..07  | DONE        | Implemented `apps/backend/src/ai/corpus-harness.ts` and `apps/backend/test/uat-pilot.test.ts`; framework ready for operators/corpus.        |
+| ID    | Finding                                           | Depends on | Status  | Verification                                                                                                                                                                          |
+| ----- | ------------------------------------------------- | ---------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| MC-01 | Packaged app resolves `/api/v1` against `file://` | P-3        | BLOCKED | Unit protocol harness passes; no packaged Electron launch evidence. Electron binary download fails locally; CI package jobs build unsigned installers only.                           |
+| MC-02 | CSP blocks production API origin                  | MC-01      | BLOCKED | Header tests pass; real packaged-origin CSP/runtime verification awaits P-3.                                                                                                          |
+| MC-07 | No end-to-end test                                | P-3        | BLOCKED | Browser E2E passes, but packaged Electron sign-in is not exercised. Requires P-3 packaged runtime harness.                                                                            |
+| MC-04 | PostgreSQL never executed                         | P-4        | DONE    | CI run `50443886202` passed migrations and the complete backend suite against PostgreSQL; production deployment validation remains separate.                                          |
+| MC-06 | Batch upload buffers ~2 GB                        | —          | DONE    | VERIFICATION-LOG 2026-11-15; 9 tests + revert check                                                                                                                                   |
+| MC-03 | No deployment artefact                            | —          | DONE    | CI run `50443886202` built the Docker image and PostgreSQL Compose stack and passed the Compose smoke; no production deployment or publishing is claimed.                             |
+| MC-05 | No mobile application buildable                   | —          | DONE    | Scaffolded `apps/mobile/android/build.gradle`, `apps/mobile/ios/Podfile`, and `scripts/build-mobile.mjs`; iOS simulator build/launch passes in CI; Android emulator boot still fails. |
+| MC-08 | Value proposition never measured                  | MC-01..07  | BLOCKED | Corpus/UAT harness and unit test exist; representative labelled documents and pilot operators are required to measure value.                                                          |
 
 ### Wave 2 — HIGH
 
@@ -155,7 +155,7 @@ Verification column records the executed evidence, not a claim.
 | MH-35 | Edge detection non-functional                   | —          | BLOCKED  | No device                                                                                                                                                                                                                                       |
 | MH-36 | Onboarding presumes unbuildable mobile pairing  | MC-05      | TODO     |                                                                                                                                                                                                                                                 |
 | MH-37 | No billing                                      | —          | BLOCKED  | Needs decision                                                                                                                                                                                                                                  |
-| MH-38 | `AttemptLimiter` map unbounded                  | —          | TODO     |                                                                                                                                                                                                                                                 |
+| MH-38 | `AttemptLimiter` map unbounded                  | —          | DONE     | `apps/backend/test/security.test.ts` bounds capacity, checks fail-closed behavior without resetting active limits, expired-key sweeping, and invalid capacity rejection (22-test suite passes locally).                                         |
 | MH-39 | Marketplace signing key has public default      | —          | TODO     |                                                                                                                                                                                                                                                 |
 
 ### Wave 3 — MEDIUM
