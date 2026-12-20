@@ -368,10 +368,21 @@ remains unmet, with the enforced boundary and independent security review still 
 connector. When the real connector health-check route invokes it, the connector calls `process.exit`
 and the API process exits with the fixture's code before sending a response. This is an explicit
 reproduction of P8 failure for explicitly injected in-process registries. The default first-party
-registry now uses a child per operation, and `connector-process-api.test.ts` shows survival when a
-synthetic child exits. But `connector-process-security.test.ts` demonstrates that a same-privilege
-child can signal and terminate its host. P8 remains unmet: an enforced security boundary and review
-of privileges, resource limits, network access and external effects are still required.
+registry uses a child per operation, and `connector-process-api.test.ts` shows survival when a
+synthetic child exits. `connector-process-security.test.ts` demonstrates that an unconstrained,
+same-UID child can signal and terminate its host.
+
+**Current Compose mitigation, not closure:** production Compose configures a dedicated connector
+UID/GID (10001), drops all capabilities except those needed by the API privilege-drop/UID-switch
+entrypoint, enables `no-new-privileges`, and keeps `/data` mode 0700 for the API identity while
+mounting `/connector-output` for connector writes. The CI Compose smoke (`scripts/connector-compose-smoke.mjs`)
+checks packaged CSV connector operation and denial of writes under `/data`. Focused local security,
+worker recovery and operator recovery tests pass (17 tests on this checkout); these do not exercise
+the Compose configuration. This is evidence of privilege separation and a limited filesystem boundary,
+not of a full sandbox. Connector children retain network access; no egress allowlist, strong CPU/memory
+quota, namespace/seccomp confinement, escape resistance, or independent security assessment is
+established. Injected registries can still run in-process. P8 remains unmet pending an enforced,
+reviewed boundary appropriate to supported deployment targets and broader adversarial tests.
 
 ### ARC-015 update — OCR provider composition
 
