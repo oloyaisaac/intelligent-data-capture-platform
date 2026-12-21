@@ -417,5 +417,11 @@ runtime (P-3), or device acceptance as complete based on other green jobs.
 
 - **MC-03 / MC-04:** DONE at the task's CI-build/test scope, with production deployment still unverified.
 - **MC-01 / MC-02 / MC-07:** BLOCKED on packaged Electron runtime verification (P-3); unit/browser tests are not equivalent.
-- **MC-05 / MC-06:** DONE at scaffold/build and bounded-upload code/test scope; Android emulator runtime remains a separate failure.
+- **MC-05 / MC-06:** DONE at scaffold/build and bounded-upload code/test scope; Android emulator install/launch remains unverified (the prior emulator startup failure is historical and the current CI no longer attempts device runtime).
 - **MC-08:** BLOCKED pending representative labelled corpus and operator-led pilot. A harness is not a value measurement.
+
+### Post-merge Android CI follow-up — PR #78
+
+PR #77 was merged as `407c5b9` while its Android emulator boot check remained failed; compilation had passed, but the app was not installed or launched. PR #78 (`6d392ed`, merge commit `7aa83b2`) changed the Android workflow scope after repeated hosted-runner emulator startup failures. CI run `50670193982` passed the Android debug APK compilation and `aapt` validation of the expected package and launch activity, and all other listed checks passed.
+
+This supports only Android APK build and metadata validation. The hosted emulator failure is unresolved, and device install/launch, physical-device acceptance, and packaged Electron runtime (P-3) remain unverified. Do not describe the old emulator test as passed or the revised check as runtime acceptance. The R01 gate statuses remain P6/P8 partial, P12 false, and G1/G8 unsigned; this CI result does not provide the owner exceptions or independent attestations those gates require.
