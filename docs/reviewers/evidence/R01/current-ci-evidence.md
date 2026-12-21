@@ -57,3 +57,11 @@ artifact download still returned EOF. The check-run annotations contain only a g
 for the boot step, so root cause remains unknown. All other jobs in the retry passed, including the
 full PostgreSQL backend suite and Compose smoke. The retry does not establish Android app install or
 launch.
+
+## PR #77 / #78 Android CI follow-up
+
+PR #77 (`8d826646`) was merged as `407c5b9`. Its CI run [`50473280310`](https://github.com/oloyaisaac/intelligent-data-capture-platform/actions/runs/50473280310) passed Verify, PostgreSQL, MySQL, Compose, browser E2E, iOS and desktop package jobs, but the Android emulator boot failed after debug APK compilation. Android installation and launch were therefore not verified in that run.
+
+The Android-only CI follow-up was merged in PR #78 (`6d392ed`) as `7aa83b2`. CI run [`50670193982`](https://github.com/oloyaisaac/intelligent-data-capture-platform/actions/runs/50670193982) passed all listed checks, including the revised **Android debug APK build and validation** job. That job compiles the React Native debug APK and checks the APK package name and launchable activity with `aapt`; it deliberately no longer starts an emulator. This is build/package metadata evidence, **not** device install, runtime launch, or physical-device acceptance. The prior emulator failure remains unexplained and is not converted to a pass by removing that stage.
+
+R01 gates remain unchanged by the CI follow-up: P6/P8 are partial, P12 is false with 35 open HIGH findings and no authorized written/date exceptions, and G1/G8 still require independent decisions. The Android check's revised scope also does not satisfy native-device acceptance requirements.
