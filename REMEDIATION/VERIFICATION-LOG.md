@@ -425,3 +425,19 @@ runtime (P-3), or device acceptance as complete based on other green jobs.
 PR #77 was merged as `407c5b9` while its Android emulator boot check remained failed; compilation had passed, but the app was not installed or launched. PR #78 (`6d392ed`, merge commit `7aa83b2`) changed the Android workflow scope after repeated hosted-runner emulator startup failures. CI run `50670193982` passed the Android debug APK compilation and `aapt` validation of the expected package and launch activity, and all other listed checks passed.
 
 This supports only Android APK build and metadata validation. The hosted emulator failure is unresolved, and device install/launch, physical-device acceptance, and packaged Electron runtime (P-3) remain unverified. Do not describe the old emulator test as passed or the revised check as runtime acceptance. The R01 gate statuses remain P6/P8 partial, P12 false, and G1/G8 unsigned; this CI result does not provide the owner exceptions or independent attestations those gates require.
+
+### MH-39 — remove the committed marketplace signing-key default
+
+Current source does not contain the previously reviewed HMAC signing-key default. Marketplace signing is offline: the backend reads an operator-provided Ed25519 public key and a signed catalogue, verifies each manifest, and has no private signing key. Without those paths, the bundled unsigned catalogue remains visible but is not installable. Supplying the obsolete `MARKETPLACE_SIGNING_KEY` does not grant trust.
+
+Verification: `npx jest --config jest.config.cjs --selectProjects backend --runInBand --runTestsByPath apps/backend/test/marketplace.test.ts apps/backend/test/config.test.ts` passed (2 suites, 25 tests). This closes the default-key vulnerability at source/test scope. It does not provision an authorized publisher key or establish marketplace package-release operations; no signing key was created or stored.
+
+### MH-11 — organization-enforced MFA policy
+
+The repository implements an organization-level `require_mfa` policy. An admin cannot enable it while active members lack MFA; password login blocks password-only access when the policy applies; enrolment, invitations and acceptance honor the policy; and an enabled member cannot disable MFA while the organisation requires it.
+
+Verification: targeted `marketplace.test.ts`, `config.test.ts`, and `mfa.test.ts` passed (3 suites, 37 tests). The implementation is marked DONE at code/test scope. Production policy selection, rollout and recovery procedures remain with the organization owner/operator; this is not an assertion that any tenant has enabled the policy.
+
+### Current production-readiness gate after MH-39 and MH-11 evidence updates
+
+`npm run production:readiness` still exits non-zero: **29 deployment HIGH findings are not DONE**, and the checker separately reports R01 P12 as having unexcepted HIGH findings. The two code/test-scope closures above reduced the deployment-gate count from 31 to 29. The output still includes blockers for signing/notarization, live vendor credentials, labeled extraction corpus, legal and billing decisions, devices, and open engineering tasks. Green local verification and CI do not approve production deployment or exceptions.
